@@ -5,8 +5,9 @@
 //! room left over. While the Customize sheet is open, items are dragged in from it, moved along
 //! the toolbar or dragged off it; otherwise Ctrl-drag (Numbers' ⌘-drag) moves or removes them.
 
-use egui::{pos2, vec2, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke};
+use egui::{pos2, vec2, Align2, Color32, FontId, Pos2, Rect, Sense};
 use kn_ui::icons::{draw, Icon};
+use kn_ui::tbcustom::{self, Entry, Look, Spec};
 use kn_ui::{capsule, theme};
 
 use crate::app::{App, InspMode};
@@ -86,8 +87,9 @@ pub fn def(id: &str) -> Option<&'static Def> {
     ITEMS.iter().find(|d| d.id == id)
 }
 
+/// Spaces, and the gaps opened while dragging (kn_ui::tbcustom).
 pub(crate) fn is_space(id: &str) -> bool {
-    id == SPACE || id == FLEX
+    id == SPACE || id == FLEX || tbcustom::gap_w(id).is_some()
 }
 
 /// The toolbar's items from the settings (the default set when none are saved).
@@ -111,29 +113,16 @@ pub(crate) fn set_items(app: &mut App, list: &[String]) {
     app.settings.save();
 }
 
-/// What is being dragged onto or off the toolbar.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Payload {
-    /// An item; `from` is its place in the toolbar (None: from the Customize sheet).
-    Item { id: String, from: Option<usize> },
-    /// The default set strip of the Customize sheet.
-    Defaults,
-}
-
 pub struct TbState {
-    pub drag: Option<Payload>,
     /// View > Customize Toolbar… is open.
     pub customizing: bool,
-    /// Each toolbar entry's place this frame (entry index, rect) and the toolbar's own rect.
-    rects: Vec<(usize, Rect)>,
-    bar: Rect,
-    /// A removed item's puff of smoke: where and when.
-    poof: Option<(Pos2, f64)>,
+    /// Customize Toolbar: dragging, the gaps, the sheet (the suite's, kn_ui::tbcustom).
+    pub custom: tbcustom::Custom,
 }
 
 impl Default for TbState {
     fn default() -> Self {
-        TbState { drag: None, customizing: false, rects: Vec::new(), bar: Rect::NOTHING, poof: None }
+        TbState { customizing: false, custom: tbcustom::Custom::default() }
     }
 }
 
@@ -155,13 +144,16 @@ fn centered(p: &egui::Painter, at: Pos2, text: &str, font: FontId, col: Color32)
 }
 
 /// Width of an entry (spaces: their minimum).
-fn entry_width(ui: &egui::Ui, id: &str, mode: u8, alone: bool) -> f32 {
-    // (on top of the 8 px between capsules)
+fn entry_width(ui: &egui::Ui, id: &str, mode: u8, alone: bool, customizing: bool) -> f32 {
+    if let Some(w) = tbcustom::gap_w(id) {
+        return w;
+    }
+    // (on top of the 8 px between capsules; while customizing wide enough to see and grab)
     if id == SPACE {
-        return 8.0;
+        return if customizing { tbcustom::SPACE_W - 8.0 } else { 8.0 };
     }
     if id == FLEX {
-        return 0.0;
+        return if customizing { tbcustom::FLEX_MIN_W - 8.0 } else { 0.0 };
     }
     let text_w = |s: &str, size: f32| ui.fonts_mut(|f| f.layout_no_wrap(s.to_string(), FontId::proportional(size), Color32::WHITE).size().x);
     let label = def(id).map(|d| d.label).unwrap_or("");
@@ -308,8 +300,17 @@ pub fn toolbar(app: &mut App, ui: &mut egui::Ui, bar: Rect) {
     let ctx = ui.ctx().clone();
     let mode = app.settings.toolbar_mode;
     let customizing = app.tb.customizing;
-    let list = items(app);
-    app.tb.bar = bar;
+    // (while an item is dragged: lifted out, and a gap opening where it would land)
+    let (list, index) = app.tb.custom.view_ids(&items(app));
+    app.tb.custom.begin(bar);
+    if let Some(id) = app.tb.custom.dragged_id().map(str::to_string) {
+        let w = match id.as_str() {
+            SPACE => tbcustom::SPACE_W,
+            FLEX => tbcustom::FLEX_MIN_W,
+            _ => entry_width(ui, &id, mode, true, customizing) + 2.0 * capsule::PAD + 8.0,
+        };
+        app.tb.custom.set_gap_w(w);
+    }
     // (no click area behind the buttons: it would catch clicks meant for the sidebar,
     // canvas or inspector under the toolbar's empty parts; right-click a button instead)
     let font = FontId::new(15.0, egui::FontFamily::Name("bold".into()));
@@ -321,7 +322,7 @@ pub fn toolbar(app: &mut App, ui: &mut egui::Ui, bar: Rect) {
 
     // capsules: runs of items between spaces; widths and where the room left goes
     let alone = |i: usize| (i == 0 || is_space(&list[i - 1])) && (i + 1 >= list.len() || is_space(&list[i + 1]));
-    let mut widths: Vec<f32> = (0..list.len()).map(|i| entry_width(ui, &list[i], mode, alone(i))).collect();
+    let mut widths: Vec<f32> = (0..list.len()).map(|i| entry_width(ui, &list[i], mode, alone(i), customizing)).collect();
     // the title sits after the View item (or first)
     let title_at = if list.first().is_some_and(|f| f == VIEW) { 1 } else { 0 };
     let caps_pad = |shown: &[bool]| -> f32 {
@@ -368,7 +369,6 @@ pub fn toolbar(app: &mut App, ui: &mut egui::Ui, bar: Rect) {
     let cy = if mode == 1 { bar.min.y + 20.0 } else { bar.center().y };
     // (Apple's: capsules 36.5 pt tall; a lone symbol a circle as wide)
     let cap_h = capsule::HEIGHT;
-    let mut rects: Vec<(usize, Rect)> = Vec::new();
     let mut in_cap: Option<f32> = None;
     let mut caps: Vec<Rect> = Vec::new();
     let painter_idx = ui.painter().add(egui::Shape::Noop);
@@ -385,7 +385,7 @@ pub fn toolbar(app: &mut App, ui: &mut egui::Ui, bar: Rect) {
         }
     };
     let mut clicked: Option<String> = None;
-    let mut drag_start: Option<usize> = None;
+    let mut grabbed: Option<(egui::Response, usize)> = None;
     let ctrl = ui.input(|i| i.modifiers.command);
     for i in 0..=list.len() {
         if i == title_at {
@@ -413,13 +413,10 @@ pub fn toolbar(app: &mut App, ui: &mut egui::Ui, bar: Rect) {
         if is_space(id) {
             close_cap(&mut x, &mut in_cap, &mut caps, &mut solo_at);
             let r = Rect::from_min_size(pos2(x - 8.0, bar.min.y), vec2(widths[i] + 8.0, bar.height()));
-            rects.push((i, r));
-            if customizing {
-                // spaces show as boxes while customizing, and can be dragged
-                ui.painter().rect_stroke(r.shrink2(vec2(2.0, 10.0)), 3.0, Stroke::new(1.0, kn_ui::usertheme::color("control-border", theme::gray(0x60))), egui::StrokeKind::Inside);
-                if ui.interact(r, ui.scope_id().with(("tb-space", i)), Sense::drag()).drag_started() {
-                    drag_start = Some(i);
-                }
+            // while customizing spaces show as outlines, dragged like any item
+            if let (true, Some(k)) = (customizing, index[i]) {
+                let look = if id == FLEX { Look::Flex } else { Look::Space };
+                app.tb.custom.space(ui, Rect::from_center_size(pos2(r.center().x, cy), vec2(r.width() - 2.0, 30.0)), k, id, look);
             }
             x += widths[i];
             continue;
@@ -436,7 +433,9 @@ pub fn toolbar(app: &mut App, ui: &mut egui::Ui, bar: Rect) {
         if solo {
             solo_at = Some(icon_r.center());
         }
-        rects.push((i, r));
+        if let Some(k) = index[i] {
+            app.tb.custom.place(k, r);
+        }
         x += w;
         let Some(dd) = def(id) else { continue };
         let on = enabled(app, id);
@@ -459,7 +458,7 @@ pub fn toolbar(app: &mut App, ui: &mut egui::Ui, bar: Rect) {
                 centered(ui.painter(), pos2(r.center().x, r.max.y - 7.0), "Zoom", label_font(), theme::TEXT_DIM());
             }
             if resp.drag_started() {
-                drag_start = Some(i);
+                grabbed = Some((resp.clone(), i));
             } else if !customizing {
                 egui::Popup::menu(&resp).show(|ui| crate::chrome::zoom_menu(app, ui));
                 egui::Popup::context_menu(&resp).id(resp.id.with("tb-context")).show(|ui| toolbar_menu(app, ui));
@@ -468,7 +467,7 @@ pub fn toolbar(app: &mut App, ui: &mut egui::Ui, bar: Rect) {
         } else {
             let resp = cell(ui, r, icon_r, (id.as_str(), i), dd.icon, dd.label, mode, pressed(app, id), on, sense, solo);
             if resp.drag_started() {
-                drag_start = Some(i);
+                grabbed = Some((resp.clone(), i));
             } else if !customizing {
                 if has_popup(id) {
                     popup(app, id, &resp);
@@ -506,192 +505,84 @@ pub fn toolbar(app: &mut App, ui: &mut egui::Ui, bar: Rect) {
         });
     }
     crate::chrome::paint_capsules(ui, painter_idx, &caps);
-    app.tb.rects = rects;
-    if let Some(i) = drag_start {
-        app.tb.drag = Some(Payload::Item { id: list[i].clone(), from: Some(i) });
+    if let Some((resp, i)) = grabbed {
+        if let Some(k) = index[i] {
+            app.tb.custom.grab(&resp, k, &list[i]);
+        }
     }
     if let Some(id) = clicked {
         run(app, &ctx, &id);
     }
 }
 
-/// While something is dragged: its image under the pointer, where it would land in the
-/// toolbar, and what happens when it is let go. Also the puff of a removed item.
-pub fn drag_overlay(app: &mut App, ctx: &egui::Context) {
-    if let Some((at, t0)) = app.tb.poof {
-        let t = (ctx.input(|i| i.time) - t0) as f32 / 0.35;
-        if t >= 1.0 {
-            app.tb.poof = None;
-        } else {
-            let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("tb-poof")));
-            for k in 0..6 {
-                let a = k as f32 * std::f32::consts::TAU / 6.0;
-                p.circle_filled(at + vec2(a.cos(), a.sin()) * (6.0 + 22.0 * t), 7.0 * (1.0 - t * 0.5), Color32::from_white_alpha(((1.0 - t) * 160.0) as u8));
-            }
-            ctx.request_repaint();
-        }
-    }
-    let Some(payload) = app.tb.drag.clone() else { return };
-    let Some(p) = ctx.pointer_latest_pos() else { return };
-    let over = app.tb.bar.expand2(vec2(0.0, 14.0)).contains(p);
-    let list = items(app);
-    // insertion point: before the first entry whose middle is right of the pointer
-    let slot = app.tb.rects.iter().find(|(_, r)| p.x < r.center().x).map(|(i, _)| *i).unwrap_or(list.len());
-    let layer = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("tb-drag")));
-    let (icon, text) = match &payload {
-        Payload::Item { id, .. } => (def(id).map(|d| d.icon).unwrap_or(Icon::Overflow), def(id).map(|d| d.label).unwrap_or("")),
-        Payload::Defaults => (Icon::Sidebar, "Default Set"),
-    };
-    layer.circle_filled(p, 20.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x48)).gamma_multiply(0.9));
-    draw(&layer, Rect::from_center_size(p, vec2(22.0, 22.0)), icon, theme::TEXT());
-    centered(&layer, p + vec2(0.0, 30.0), text, label_font(), theme::TEXT());
-    if over && payload != Payload::Defaults {
-        let x = app.tb.rects.iter().find(|(i, _)| *i == slot).map(|(_, r)| r.min.x).or_else(|| app.tb.rects.last().map(|(_, r)| r.max.x)).unwrap_or(app.tb.bar.min.x);
-        layer.vline(x, app.tb.bar.y_range(), Stroke::new(3.0, theme::ACCENT()));
-    } else if over {
-        layer.rect_stroke(app.tb.bar, 8.0, Stroke::new(2.0, theme::ACCENT()), egui::StrokeKind::Inside);
-    }
-    ctx.request_repaint();
-    if !ctx.input(|i| i.pointer.any_released()) {
-        return;
-    }
-    app.tb.drag = None;
-    let mut list = list;
-    match payload {
-        Payload::Defaults if over => list = DEFAULT.iter().map(|s| s.to_string()).collect(),
-        Payload::Defaults => return,
-        Payload::Item { id, from } => {
-            if over {
-                // an item already in the toolbar moves rather than appearing twice
-                let from = from.or_else(|| (!is_space(&id)).then(|| list.iter().position(|x| *x == id)).flatten());
-                let mut at = slot.min(list.len());
-                if let Some(f) = from {
-                    list.remove(f);
-                    if at > f {
-                        at -= 1;
-                    }
-                }
-                list.insert(at.min(list.len()), id);
-            } else if let Some(f) = from {
-                // dragged off the toolbar: gone, in a puff of smoke
-                list.remove(f);
-                app.tb.poof = Some((p, ctx.input(|i| i.time)));
-            } else {
-                return;
-            }
-        }
-    }
-    set_items(app, &list);
+/// Letters's items for the suite's Customize Toolbar (kn_ui::tbcustom): how each looks in the
+/// sheet, and the symbols.
+fn entries() -> Vec<Entry> {
+    ITEMS
+        .iter()
+        .map(|d| {
+            let look = match d.id {
+                SPACE => Look::Space,
+                FLEX => Look::Flex,
+                ZOOM => Look::Wide(76.0),
+                _ => Look::Circle,
+            };
+            Entry::new(d.id, d.label, d.tip, look)
+        })
+        .collect()
 }
 
-/// View > Customize Toolbar…: the sheet that drops down from the toolbar.
+/// Runs `f` with Letters's Spec (the zoom and the document's name as they are now).
+fn with_spec<R>(app: &App, f: impl FnOnce(&Spec) -> R) -> R {
+    let zoom = format!("{:.0}%", app.canvas.zoom * 100.0);
+    let glyph = move |p: &egui::Painter, id: &str, _slot: usize, r: Rect, col: Color32| {
+        if id == ZOOM {
+            p.text(pos2(r.min.x + 14.0, r.center().y), Align2::LEFT_CENTER, &zoom, FontId::proportional(14.0), col);
+            draw(p, Rect::from_center_size(pos2(r.max.x - 14.0, r.center().y), vec2(10.0, 10.0)), Icon::ChevronDown, col);
+        } else if !crate::tbicons::draw(p, r, id, col) {
+            if let Some(d) = def(id) {
+                draw(p, r, d.icon, col);
+            }
+        }
+    };
+    let spec = Spec {
+        items: entries(),
+        defaults: DEFAULT.iter().map(|s| s.to_string()).collect(),
+        title: Some(app.title()),
+        title_after: 1,
+        accent: theme::ACCENT(),
+        on_accent: kn_ui::usertheme::color("selection-text", Color32::WHITE),
+        glyph: &glyph,
+        extra: Vec::new(),
+    };
+    f(&spec)
+}
+
+/// While something is dragged: its image under the pointer, the toolbar opening a gap where it
+/// would land, and what happens when it is let go; the puff of a removed item (kn_ui::tbcustom).
+pub fn drag_overlay(app: &mut App, ctx: &egui::Context) {
+    let list = items(app);
+    let mut custom = std::mem::take(&mut app.tb.custom);
+    let new = with_spec(app, |spec| custom.overlay(ctx, spec, &list));
+    app.tb.custom = custom;
+    if let Some(new) = new {
+        set_items(app, &new);
+    }
+}
+
+/// View > Customize Toolbar…: the suite's sheet that drops down from the toolbar.
 pub fn sheet(app: &mut App, ctx: &egui::Context) {
-    if !app.tb.customizing {
-        return;
+    let list = items(app);
+    let mut open = app.tb.customizing;
+    let mut mode = app.settings.toolbar_mode;
+    let mut custom = std::mem::take(&mut app.tb.custom);
+    with_spec(app, |spec| custom.sheet(ctx, spec, &list, &mut open, Some(&mut mode)));
+    app.tb.custom = custom;
+    app.tb.customizing = open;
+    if mode != app.settings.toolbar_mode {
+        app.settings.toolbar_mode = mode;
+        app.settings.save();
     }
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        app.tb.customizing = false;
-        return;
-    }
-    let in_bar = items(app);
-    let screen = ctx.content_rect();
-    let bar = if app.tb.bar.is_positive() { app.tb.bar } else { Rect::from_min_size(pos2(screen.min.x + 10.0, screen.min.y + 50.0), vec2(screen.width() - 20.0, 44.0)) };
-    let w = (bar.width() - 40.0).clamp(600.0, 1000.0).min(screen.width() - 40.0);
-    let top = pos2(bar.center().x, bar.max.y + 6.0);
-    egui::Area::new(egui::Id::unique("customize-toolbar")).order(egui::Order::Foreground).fixed_pos(top - vec2(w / 2.0, 0.0)).show(ctx, |ui| {
-        egui::Frame::new().fill(kn_ui::usertheme::color("panel-bg", theme::gray(0x2a))).corner_radius(14).stroke(Stroke::new(1.0, kn_ui::usertheme::color("control-border", theme::gray(0x44)))).shadow(egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(120) }).inner_margin(20).show(ui, |ui| {
-            ui.set_width(w - 40.0);
-            ui.label(egui::RichText::new("Drag your favorite items into the toolbar…").size(13.5).color(theme::TEXT()));
-            ui.add_space(10.0);
-            let cols = ((w - 40.0) / 104.0).floor().max(4.0) as usize;
-            let cell_w = (w - 40.0) / cols as f32;
-            // the grid scrolls when the window is too short for all of it
-            let grid_h = (screen.max.y - top.y - 300.0).max(160.0);
-            egui::ScrollArea::vertical().max_height(grid_h).auto_shrink([false, true]).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
-                    for dd in ITEMS.iter() {
-                        let (r, resp) = ui.allocate_exact_size(vec2(cell_w, 74.0), Sense::drag());
-                        let used = !is_space(dd.id) && in_bar.iter().any(|x| x == dd.id);
-                        let dim = if used { 0.35 } else { 1.0 };
-                        let p = ui.painter();
-                        let ic = pos2(r.center().x, r.min.y + 24.0);
-                        match dd.id {
-                            SPACE => {
-                                p.rect_stroke(Rect::from_center_size(ic, vec2(30.0, 30.0)), 2.0, Stroke::new(1.0, kn_ui::usertheme::color("icon-color", theme::gray(0x80)).gamma_multiply(dim)), egui::StrokeKind::Inside);
-                            }
-                            FLEX => {
-                                p.rect_stroke(Rect::from_center_size(ic, vec2(52.0, 30.0)), 2.0, Stroke::new(1.0, kn_ui::usertheme::color("icon-color", theme::gray(0x80))), egui::StrokeKind::Inside);
-                                centered(p, ic, "←···→", FontId::proportional(10.0), kn_ui::usertheme::color("text-dim", theme::gray(0xa0)));
-                            }
-                            ZOOM => {
-                                let b = Rect::from_center_size(ic, vec2(64.0, 30.0));
-                                p.rect_filled(b, 15.0, kn_ui::usertheme::color("control-bg", theme::gray(0x40)).gamma_multiply(dim));
-                                centered(p, ic, "100%", FontId::proportional(12.5), kn_ui::usertheme::color("icon-color", theme::gray(0xee)).gamma_multiply(dim));
-                            }
-                            _ => {
-                                p.circle_filled(ic, 20.0, crate::look::capsule_fill().gamma_multiply(dim));
-                                let ir = Rect::from_center_size(ic, vec2(22.0, 22.0));
-                                if !crate::tbicons::draw(p, ir, dd.id, kn_ui::usertheme::color("icon-color", theme::gray(0xee)).gamma_multiply(dim)) {
-                                    draw(p, ir, dd.icon, kn_ui::usertheme::color("icon-color", theme::gray(0xee)).gamma_multiply(dim));
-                                }
-                            }
-                        }
-                        centered(p, pos2(r.center().x, r.min.y + 56.0), dd.label, FontId::proportional(12.0), theme::TEXT().gamma_multiply(dim));
-                        if resp.drag_started() {
-                            app.tb.drag = Some(Payload::Item { id: dd.id.to_string(), from: None });
-                        }
-                        if !dd.tip.is_empty() {
-                            resp.on_hover_text(dd.tip);
-                        }
-                    }
-                });
-            });
-            ui.add_space(14.0);
-            ui.label(egui::RichText::new("… or drag the default set into the toolbar.").size(13.5).color(theme::TEXT()));
-            ui.add_space(8.0);
-            // the default set as one strip
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::drag());
-            let p = ui.painter();
-            p.rect_filled(r, 10.0, kn_ui::usertheme::color("control-bg", theme::gray(0x33)));
-            let shown: Vec<&str> = DEFAULT.iter().copied().filter(|id| !is_space(id)).collect();
-            let step = (r.width() - 40.0) / shown.len() as f32;
-            for (n, id) in shown.iter().enumerate() {
-                let c = pos2(r.min.x + 20.0 + step * (n as f32 + 0.5), r.min.y + 22.0);
-                let Some(dd) = def(id) else { continue };
-                let ir = Rect::from_center_size(c, vec2(20.0, 20.0));
-                if !crate::tbicons::draw(p, ir, dd.id, kn_ui::usertheme::color("icon-color", theme::gray(0xee))) {
-                    draw(p, ir, dd.icon, kn_ui::usertheme::color("icon-color", theme::gray(0xee)));
-                }
-                centered(p, c + vec2(0.0, 25.0), dd.label, FontId::proportional(11.0), theme::TEXT_DIM());
-            }
-            if resp.drag_started() {
-                app.tb.drag = Some(Payload::Defaults);
-            }
-            ui.add_space(14.0);
-            ui.separator();
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.label("Show");
-                let names = ["Icon and Text", "Icon Only", "Text Only"];
-                let mut m = app.settings.toolbar_mode;
-                egui::ComboBox::from_id_salt("tb-show").selected_text(names[(m as usize).clamp(1, 3) - 1]).show_ui(ui, |ui| {
-                    for (k, name) in names.iter().enumerate() {
-                        ui.selectable_value(&mut m, k as u8 + 1, *name);
-                    }
-                });
-                if m != app.settings.toolbar_mode {
-                    app.settings.toolbar_mode = m;
-                    app.settings.save();
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new(egui::RichText::new("Done").color(kn_ui::usertheme::color("selection-text", Color32::WHITE))).fill(theme::ACCENT()).min_size(vec2(80.0, 26.0))).clicked() {
-                        app.tb.customizing = false;
-                    }
-                });
-            });
-        });
-    });
 }
 
 #[cfg(test)]

@@ -56,11 +56,13 @@ pub struct Entry {
     pub removable: bool,
     /// Whether it appears in the sheet's grid (an entry only in the default set has false).
     pub in_palette: bool,
+    /// Its name is already on it (a text button, Studio's): none under it in the sheet.
+    pub named: bool,
 }
 
 impl Entry {
     pub fn new(id: impl Into<String>, label: impl Into<String>, tip: impl Into<String>, look: Look) -> Self {
-        Entry { id: id.into(), label: label.into(), tip: tip.into(), look, removable: true, in_palette: true }
+        Entry { id: id.into(), label: label.into(), tip: tip.into(), look, removable: true, in_palette: true, named: false }
     }
 
     pub fn fixed(mut self) -> Self {
@@ -70,6 +72,11 @@ impl Entry {
 
     pub fn hidden(mut self) -> Self {
         self.in_palette = false;
+        self
+    }
+
+    pub fn named(mut self) -> Self {
+        self.named = true;
         self
     }
 
@@ -95,6 +102,9 @@ pub struct Spec<'a> {
     pub accent: Color32,
     pub on_accent: Color32,
     pub glyph: &'a dyn Fn(&Painter, &str, usize, Rect, Color32),
+    /// Buttons of the app's own at the sheet's foot, left of Done (Studio's Restore Defaults,
+    /// Save As Default); `sheet` returns the one clicked.
+    pub extra: Vec<&'static str>,
 }
 
 impl Spec<'_> {
@@ -231,9 +241,13 @@ impl Custom {
         if !resp.drag_started() {
             return false;
         }
-        let origin = resp.rect.center();
-        self.start(Payload::Item { id: id.to_string(), from: Some(index), palette: false }, origin, resp.rect.width());
+        self.lift(index, id, resp.rect);
         true
+    }
+
+    /// Entry `index` (`id`, at `rect`) began being dragged: lift it.
+    pub fn lift(&mut self, index: usize, id: &str, rect: Rect) {
+        self.start(Payload::Item { id: id.to_string(), from: Some(index), palette: false }, rect.center(), rect.width());
     }
 
     fn start(&mut self, payload: Payload, origin: Pos2, w: f32) {
@@ -438,12 +452,12 @@ impl Custom {
     /// The sheet that drops down from the toolbar. `open` is the app's flag: Done or Escape
     /// start it going back up, and it is set false once it is gone. `mode` is Show's 1 Icon and
     /// Text, 2 Icon Only, 3 Text Only (the app saves it when it changes; None: no Show). The app calls this
-    /// every frame.
-    pub fn sheet(&mut self, ctx: &egui::Context, spec: &Spec, list: &[String], open: &mut bool, mut mode: Option<&mut u8>) {
+    /// every frame. Returns the `extra` button clicked, if any.
+    pub fn sheet(&mut self, ctx: &egui::Context, spec: &Spec, list: &[String], open: &mut bool, mut mode: Option<&mut u8>) -> Option<&'static str> {
         if !*open {
             self.open_t = None;
             self.closing = None;
-            return;
+            return None;
         }
         let now = ctx.input(|i| i.time);
         let t0 = *self.open_t.get_or_insert(now);
@@ -455,7 +469,7 @@ impl Custom {
                 self.open_t = None;
                 self.closing = None;
                 self.drag = None;
-                return;
+                return None;
             }
             t = t.min(1.0 - ease(tc));
         }
@@ -475,6 +489,7 @@ impl Custom {
         let shift = (1.0 - t) * (h + 8.0);
         let mut drag: Option<(Payload, Pos2)> = None;
         let mut done = false;
+        let mut extra: Option<&'static str> = None;
         let in_bar = |id: &str| list.iter().any(|x| x == id);
         let area = egui::Area::new(egui::Id::unique("tbcustom-sheet")).order(egui::Order::Foreground).fixed_pos(top - vec2(w / 2.0, shift)).constrain(false).interactable(!closing && t > 0.6);
         let r = area.show(ctx, |ui| {
@@ -503,7 +518,8 @@ impl Custom {
                                 let dim = if !e.look.is_space() && in_bar(&e.id) { 0.4 } else { 1.0 };
                                 let p = ui.painter();
                                 image(p, spec, e, pos2(r.center().x, r.min.y + 24.0), dim);
-                                let mut job = egui::text::LayoutJob::simple(e.label.clone(), FontId::proportional(12.0), theme::TEXT().gamma_multiply(dim), r.width() - 8.0);
+                                let label = if e.named { String::new() } else { e.label.clone() };
+                                let mut job = egui::text::LayoutJob::simple(label, FontId::proportional(12.0), theme::TEXT().gamma_multiply(dim), r.width() - 8.0);
                                 job.halign = egui::Align::Center;
                                 job.wrap.max_rows = 2;
                                 let g = ui.fonts_mut(|f| f.layout_job(job));
@@ -545,6 +561,11 @@ impl Custom {
                             if ui.add(egui::Button::new(egui::RichText::new("Done").color(spec.on_accent)).fill(spec.accent).min_size(vec2(80.0, 26.0))).clicked() {
                                 done = true;
                             }
+                            for b in spec.extra.iter().rev() {
+                                if ui.add(egui::Button::new(*b).min_size(vec2(0.0, 26.0))).clicked() {
+                                    extra = Some(*b);
+                                }
+                            }
                         });
                     });
                 });
@@ -556,6 +577,7 @@ impl Custom {
         if let Some((payload, origin)) = drag {
             self.start(payload, origin, 0.0);
         }
+        extra
     }
 }
 
@@ -661,6 +683,9 @@ fn default_strip(p: &Painter, spec: &Spec, r: Rect) {
     let flexes = entries.iter().filter(|e| e.look == Look::Flex).count();
     let spare = (r.width() - fixed).max(0.0);
     let flex_w = if flexes > 0 { spare / flexes as f32 } else { 0.0 };
+    // (a strip too long for the sheet: everything a little closer, the » keeping its place)
+    let squeeze = ((r.width() - more_w - 24.0) / (fixed - more_w - 24.0).max(1.0)).min(1.0);
+    let title_w = title_w * squeeze;
     // (with no flexible space the room left goes before the »)
     let mut x = r.min.x + 12.0;
     for (k, e) in entries.iter().enumerate() {
@@ -670,11 +695,16 @@ fn default_strip(p: &Painter, spec: &Spec, r: Rect) {
                 x += title_w;
             }
         }
-        let w = if e.look == Look::Flex { flex_w } else { width(e) };
+        let w = if e.look == Look::Flex { flex_w } else { width(e) * squeeze };
         match e.look {
             Look::Space | Look::Flex => {}
             Look::Separator => {
                 p.vline(x + w / 2.0, (cy - 14.0)..=(cy + 14.0), Stroke::new(1.0, theme::SEPARATOR()));
+            }
+            Look::Wide(ww) => {
+                // (squeezed: a narrower pill)
+                let e = Entry { look: Look::Wide(ww * squeeze), ..(*e).clone() };
+                image(&p, spec, &e, pos2(x + w / 2.0, cy), 1.0);
             }
             _ => {
                 image(&p, spec, e, pos2(x + w / 2.0, cy), 1.0);

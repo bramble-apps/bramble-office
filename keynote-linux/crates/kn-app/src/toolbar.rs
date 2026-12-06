@@ -938,6 +938,7 @@ fn with_spec<R>(app: &App, f: impl FnOnce(&Spec) -> R) -> R {
         accent: theme::ACCENT(),
         on_accent: kn_ui::usertheme::color("selection-text", Color32::WHITE),
         glyph: &glyph,
+        extra: Vec::new(),
     };
     f(&spec)
 }
