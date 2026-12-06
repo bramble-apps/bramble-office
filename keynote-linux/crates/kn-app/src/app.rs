@@ -2424,7 +2424,8 @@ impl eframe::App for App {
             match step {
                 180 => raw.events.extend([egui::Event::PointerMoved(a), button(a, true)]),
                 181..=210 => raw.events.push(egui::Event::PointerMoved(a + (b - a) * ((step - 180) as f32 / 30.0))),
-                211 => raw.events.push(button(b, false)),
+                // (KN_DRAG_HOLD: never let go, to shoot the drag under way)
+                211 if std::env::var_os("KN_DRAG_HOLD").is_none() => raw.events.push(button(b, false)),
                 _ => {}
             }
             if step <= 212 {

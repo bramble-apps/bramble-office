@@ -30,6 +30,7 @@ pub mod spell;
 #[cfg(feature = "sync")]
 pub mod sync;
 pub mod shapelib;
+pub mod tbcustom;
 pub mod theme;
 pub mod touch;
 pub mod update;
