@@ -553,6 +553,41 @@ impl Document {
             }
             return true;
         }
+        self.set_text_prop_styles(h, id, storage, prop)
+    }
+
+    /// Bullets per paragraph (`on[i]` for the storage's i-th paragraph, missing ones off): the
+    /// list-style table gets one entry per paragraph, Bullet or None, as Keynote writes a text
+    /// that mixes plain and bulleted paragraphs.
+    pub fn set_paragraph_bullets(&mut self, h: &mut History, storage: ObjId, on: &[bool]) -> bool {
+        let (Some(none), Some(bullet)) = (self.style_by_identifier("TSWP.ListStyleArchive", "text-0-liststyle-None"), self.style_by_identifier("TSWP.ListStyleArchive", "text-1-liststyle-Bullet")) else { return false };
+        let text = self.storage_text(storage);
+        let mut starts = vec![0u64];
+        let mut u = 0u64;
+        for ch in text.chars() {
+            u += ch.len_utf16() as u64;
+            if matches!(ch, '\n' | '\r' | '\u{2029}') {
+                starts.push(u);
+            }
+        }
+        self.touch(h, storage);
+        let Some(a) = self.file.archive_mut(storage) else { return false };
+        let t = a.obj_mut().msg_mut_or_create("table_list_style");
+        t.remove("entries");
+        for (i, s) in starts.into_iter().enumerate() {
+            let mut e = Msg::new("TSWP.ObjectAttributeTable.ObjectAttribute");
+            e.set_u64("character_index", s);
+            e.set_ref("object", if on.get(i).copied().unwrap_or(false) { bullet } else { none });
+            t.push_msg("entries", e);
+        }
+        self.file.refresh_refs(storage);
+        if let Some(f) = self.file.file_of(storage).map(str::to_string) {
+            self.file.ensure_external_refs(&f);
+        }
+        true
+    }
+
+    fn set_text_prop_styles(&mut self, h: &mut History, id: ObjId, storage: ObjId, prop: &TextProp) -> bool {
         // paragraph styles (every paragraph), and for character attributes also the character
         // styles of runs, so the change wins everywhere
         let Some(stm) = self.file.obj(storage) else { return false };

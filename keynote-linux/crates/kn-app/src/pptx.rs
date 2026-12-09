@@ -823,21 +823,44 @@ fn build(pkg: &Package, theme: kn_format::KeyFile) -> Result<Document, String> {
                 doc.delete_drawables(&mut h, slide, &own);
             }
         }
-        let master = pkg.rels(part).into_values().find(|t| t.contains("slideLayouts/")).and_then(|l| pkg.rels(&l).into_values().find(|t| t.contains("slideMasters/"))).unwrap_or_default();
+        let layout = pkg.rels(part).into_values().find(|t| t.contains("slideLayouts/"));
+        let master = layout.as_ref().and_then(|l| pkg.rels(l).into_values().find(|t| t.contains("slideMasters/"))).unwrap_or_default();
         let theme = theme_colors(pkg, &master);
         let rels = pkg.rels(part);
         let root = d.root_element();
         if attr(&root, "show") == Some("0") {
             doc.set_skipped(&mut h, node, true);
         }
-        // background
-        if let Some(bgp) = root.descendants().find(|n| n.tag_name().name() == "bgPr") {
-            if let Some(f) = child(&bgp, "solidFill").and_then(|s| color_of(s, &theme)) {
-                doc.set_slide_background(&mut h, slide, &kn_model::format::FillSpec::Color(f));
-            } else if let Some(bytes) = child(&bgp, "blipFill").and_then(|b| b.descendants().find(|n| n.tag_name().name() == "blip")).and_then(|b| b.attributes().find(|a| a.name() == "embed")).and_then(|a| rels.get(a.value())).and_then(|t| pkg.files.get(t)).and_then(|b| keepable(b)) {
-                if let Ok(id) = doc.file.add_image_data(bytes.0, &format!("background.{}", bytes.1)) {
-                    doc.set_slide_background(&mut h, slide, &kn_model::format::FillSpec::Image { data_id: id, technique: kn_model::ImageFillTechnique::ScaleToFill, size: Some(size), reference: None, tint: None });
+        // the layout and the master, which PowerPoint draws behind the slide
+        let (lx, mx) = (layout.as_ref().and_then(|l| pkg.text(l)), pkg.text(&master));
+        let ld = lx.as_deref().and_then(|x| roxmltree::Document::parse(x).ok());
+        let md = mx.as_deref().and_then(|x| roxmltree::Document::parse(x).ok());
+        let shows_master = |d: &roxmltree::Document| attr(&d.root_element(), "showMasterSp") != Some("0");
+        // background: the slide's own, else the layout's, else the master's
+        let bg = bg_of(&d).map(|b| (b, rels.clone())).or_else(|| ld.as_ref().and_then(|x| bg_of(x)).map(|b| (b, pkg.rels(layout.as_deref().unwrap_or_default())))).or_else(|| md.as_ref().and_then(|x| bg_of(x)).map(|b| (b, pkg.rels(&master))));
+        if let Some((bg, bg_rels)) = bg {
+            set_background(&mut doc, &mut h, slide, bg, &theme, &bg_rels, pkg, size);
+        }
+        let mut inherited: Vec<(&roxmltree::Document, &str)> = Vec::new();
+        if shows_master(&d) {
+            if let Some(m) = md.as_ref().filter(|_| ld.as_ref().is_none_or(shows_master)) {
+                inherited.push((m, master.as_str()));
+            }
+            if let (Some(l), Some(lp)) = (ld.as_ref(), layout.as_deref()) {
+                inherited.push((l, lp));
+            }
+        }
+        for (x, p) in inherited {
+            let Some(tree) = x.descendants().find(|n| n.tag_name().name() == "spTree") else { continue };
+            let mut objs = Vec::new();
+            collect(tree, &|x, y, w, h| (x, y, w, h), &mut objs);
+            let prels = pkg.rels(p);
+            // placeholders only give the slide's own objects their places and styles
+            for o in objs.into_iter().filter(|o| !o.node.descendants().any(|c| c.tag_name().name() == "ph")) {
+                if o.g.w <= 0.0 && o.g.h <= 0.0 {
+                    continue;
                 }
+                add_object(&mut doc, &mut h, slide, o.node, o.g, &theme, &prels, pkg, pkg.def_sz);
             }
         }
         // objects, back to front
@@ -886,6 +909,27 @@ fn build(pkg: &Package, theme: kn_format::KeyFile) -> Result<Document, String> {
     Ok(doc)
 }
 
+/// A slide's, layout's or master's own p:bg.
+fn bg_of<'a, 'i>(d: &'a roxmltree::Document<'i>) -> Option<Node<'a, 'i>> {
+    d.root_element().children().find(|n| n.tag_name().name() == "cSld").and_then(|c| child(&c, "bg"))
+}
+
+/// A slide's background from a p:bg (its own colour or picture, or a theme colour reference).
+#[allow(clippy::too_many_arguments)]
+fn set_background(doc: &mut Document, h: &mut History, slide: ObjId, bg: Node, theme: &HashMap<String, Color>, rels: &HashMap<String, String>, pkg: &Package, size: (f32, f32)) {
+    if let Some(bgp) = child(&bg, "bgPr") {
+        if let Some(f) = child(&bgp, "solidFill").and_then(|s| color_of(s, theme)) {
+            doc.set_slide_background(h, slide, &kn_model::format::FillSpec::Color(f));
+        } else if let Some(bytes) = child(&bgp, "blipFill").and_then(|b| b.descendants().find(|n| n.tag_name().name() == "blip")).and_then(|b| b.attributes().find(|a| a.name() == "embed")).and_then(|a| rels.get(a.value())).and_then(|t| pkg.files.get(t)).and_then(|b| keepable(b)) {
+            if let Ok(id) = doc.file.add_image_data(bytes.0, &format!("background.{}", bytes.1)) {
+                doc.set_slide_background(h, slide, &kn_model::format::FillSpec::Image { data_id: id, technique: kn_model::ImageFillTechnique::ScaleToFill, size: Some(size), reference: None, tint: None });
+            }
+        }
+    } else if let Some(f) = child(&bg, "bgRef").and_then(|r| color_of(r, theme)) {
+        doc.set_slide_background(h, slide, &kn_model::format::FillSpec::Color(f));
+    }
+}
+
 /// One slide object made in the document.
 #[allow(clippy::too_many_arguments)]
 fn add_object(doc: &mut Document, h: &mut History, slide: ObjId, n: Node, g: kn_model::Geometry, theme: &HashMap<String, Color>, rels: &HashMap<String, String>, pkg: &Package, size: f32) {
@@ -898,13 +942,35 @@ fn add_object(doc: &mut Document, h: &mut History, slide: ObjId, n: Node, g: kn_
             if let Ok(id) = doc.insert(h, slide, &NewObject::Image(bytes, format!("picture.{ext}"))) {
                 let mut g2 = doc.file.obj(id).and_then(|m| m.find_super("TSD.DrawableArchive")).map(kn_model::scene::geometry).unwrap_or_default();
                 (g2.x, g2.y, g2.w, g2.h, g2.angle, g2.hflip, g2.vflip) = (g.x, g.y, g.w, g.h, g.angle, g.hflip, g.vflip);
-                doc.set_frame(h, id, g2);
+                // a crop (srcRect, 1/100000 of the picture per side; outsets ignored): the whole
+                // picture, placed so its mask shows the cropped part in the frame
+                let crop = child(&n, "blipFill").and_then(|b| child(&b, "srcRect")).map(|s| ["l", "t", "r", "b"].map(|k| (num(&s, k).unwrap_or(0.0) / 100000.0).max(0.0)));
+                let crop = crop.filter(|[l, t, r, b]| l + t + r + b > 0.0 && l + r < 0.99 && t + b < 0.99 && g.w > 0.0 && g.h > 0.0);
+                if let Some([l, t, r, b]) = crop {
+                    let (fw, fh) = (g.w / (1.0 - l - r), g.h / (1.0 - t - b));
+                    // the cropped part's centre from the picture's, turned and flipped with it
+                    let (mut dx, mut dy) = (l * fw + g.w / 2.0 - fw / 2.0, t * fh + g.h / 2.0 - fh / 2.0);
+                    if g.hflip {
+                        dx = -dx;
+                    }
+                    if g.vflip {
+                        dy = -dy;
+                    }
+                    let a = (-g.angle).to_radians();
+                    let (rx, ry) = (dx * a.cos() - dy * a.sin(), dx * a.sin() + dy * a.cos());
+                    let (cx, cy) = (g.x + g.w / 2.0 - rx, g.y + g.h / 2.0 - ry);
+                    (g2.x, g2.y, g2.w, g2.h) = (cx - fw / 2.0, cy - fh / 2.0, fw, fh);
+                    doc.set_frame(h, id, g2);
+                    doc.set_mask_rect(h, id, l * fw, t * fh, g.w, g.h);
+                } else {
+                    doc.set_frame(h, id, g2);
+                }
                 read_effects(doc, h, id, sppr, theme);
             }
         }
         "graphicFrame" => {
             if let Some(tbl) = n.descendants().find(|c| c.tag_name().name() == "tbl") {
-                add_table(doc, h, slide, tbl, g, theme, size);
+                add_table(doc, h, slide, tbl, g, theme, pkg, size);
             }
         }
         "sp" | "cxnSp" => {
@@ -1095,12 +1161,18 @@ fn fill_text(doc: &mut Document, h: &mut History, id: ObjId, tb: Node, theme: &H
             doc.set_text_layout(h, id, kn_model::format::TextLayoutChange::ShrinkToFit(true));
         }
     }
-    // bullets: Keydeck's list style is per text box, so when every paragraph with text has one
+    // bullets: the whole box's list style when every paragraph with text has one, else one
+    // list style per paragraph (a heading, then bullets)
     let with_text: Vec<&(usize, usize, Node)> = paras.iter().filter(|(a, b, _)| b > a).collect();
     let all_bullets = !with_text.is_empty() && with_text.iter().all(|(_, _, p)| bulleted(p));
+    let any_bullets = with_text.iter().any(|(_, _, p)| bulleted(p));
     if all_bullets {
         doc.set_text_prop(h, id, &TextProp::Bullets(true));
-        for (a, b, p) in &with_text {
+    } else if any_bullets {
+        doc.set_paragraph_bullets(h, st, &paras.iter().map(|(_, _, p)| bulleted(p)).collect::<Vec<_>>());
+    }
+    if any_bullets {
+        for (a, b, p) in with_text.iter().filter(|(_, _, p)| bulleted(p)) {
             let lvl = child(p, "pPr").and_then(|q| num(&q, "lvl")).unwrap_or(0.0) as i32;
             if lvl > 0 {
                 doc.change_list_level(h, st, *a, *b, lvl);
@@ -1118,14 +1190,15 @@ fn fill_text(doc: &mut Document, h: &mut History, id: ObjId, tb: Node, theme: &H
             };
             doc.set_para_prop_range(h, st, *a, (*b).max(*a), &TextProp::Align(v));
         }
-        if let Some(sp) = child(&ppr, "lnSpc").and_then(|l| child(&l, "spcPct")).and_then(|s| num(&s, "val")).filter(|v| (*v - 100000.0).abs() > 1.0) {
+        // explicit values, 100% and 0 too: the theme's paragraph style may differ
+        if let Some(sp) = child(&ppr, "lnSpc").and_then(|l| child(&l, "spcPct")).and_then(|s| num(&s, "val")) {
             doc.set_para_prop_range(h, st, *a, (*b).max(*a), &TextProp::LineSpacing(sp / 100000.0));
         }
         let pts = |tag: &str| child(&ppr, tag).and_then(|l| child(&l, "spcPts")).and_then(|s| num(&s, "val")).map(|v| v / 100.0);
-        if let Some(v) = pts("spcBef").filter(|v| *v > 0.0) {
+        if let Some(v) = pts("spcBef").filter(|v| *v >= 0.0) {
             doc.set_para_prop_range(h, st, *a, (*b).max(*a), &TextProp::SpaceBefore(v));
         }
-        if let Some(v) = pts("spcAft").filter(|v| *v > 0.0) {
+        if let Some(v) = pts("spcAft").filter(|v| *v >= 0.0) {
             doc.set_para_prop_range(h, st, *a, (*b).max(*a), &TextProp::SpaceAfter(v));
         }
         // indents (a bulleted paragraph's come with its list style)
@@ -1172,7 +1245,8 @@ fn fill_text(doc: &mut Document, h: &mut History, id: ObjId, tb: Node, theme: &H
     }
 }
 
-fn add_table(doc: &mut Document, h: &mut History, slide: ObjId, tbl: Node, g: kn_model::Geometry, theme: &HashMap<String, Color>, size: f32) {
+#[allow(clippy::too_many_arguments)]
+fn add_table(doc: &mut Document, h: &mut History, slide: ObjId, tbl: Node, g: kn_model::Geometry, theme: &HashMap<String, Color>, pkg: &Package, size: f32) {
     use kn_model::tablecells::CellInput;
     use kn_model::tablerows::Axis;
     let cols: Vec<f32> = tbl.descendants().filter(|n| n.tag_name().name() == "gridCol").map(|c| pt(num(&c, "w")).max(12.0)).collect();
@@ -1203,7 +1277,27 @@ fn add_table(doc: &mut Document, h: &mut History, slide: ObjId, tbl: Node, g: kn
     let _ = doc.set_cells_fill(h, id, (0, 0, r0 - 1, c0 - 1), None);
     let _ = doc.set_table_banded(h, id, false);
     let _ = doc.set_cells_text_prop(h, id, (0, 0, r0 - 1, c0 - 1), &kn_model::format::TextProp::Size(size));
+    // the table style (ppt/tableStyles.xml) and the parts of it the table turns on
+    let tblpr = child(&tbl, "tblPr");
+    let flag = |f: &str| tblpr.and_then(|p| attr(&p, f)).is_some_and(|v| v == "1" || v == "true");
+    let style_id = tblpr.and_then(|p| child(&p, "tableStyleId")).and_then(|s| s.text()).map(str::trim).unwrap_or_default();
+    let styles_xml = if style_id.is_empty() { None } else { pkg.text("ppt/tableStyles.xml") };
+    let styles = styles_xml.as_deref().and_then(|x| roxmltree::Document::parse(x).ok());
+    let style = styles.as_ref().and_then(|d| d.descendants().find(|n| n.tag_name().name() == "tblStyle" && attr(n, "styleId") == Some(style_id)));
+    let ln_stroke = |l: Node| -> Option<kn_model::format::StrokeSpec> {
+        if child(&l, "noFill").is_some() {
+            return None;
+        }
+        child(&l, "solidFill").and_then(|s| color_of(s, theme)).map(|c| kn_model::format::StrokeSpec { color: c, width: pt(num(&l, "w").or(Some(9525.0))).max(0.25), dash: kn_model::format::Dash::Solid })
+    };
+    let (rn, cn) = (r0 - 1, c0 - 1);
+    // PowerPoint's cell defaults: top, 7.2 pt left / right, 3.6 pt top / bottom
+    let default_pad = [7.2, 3.6, 7.2, 3.6];
+    let _ = doc.set_cells_valign(h, id, (0, 0, rn, cn), kn_model::VAlign::Top);
+    let _ = doc.set_cells_padding(h, id, (0, 0, rn, cn), default_pad);
+    use kn_model::tablefmt::BorderEdges;
     let mut merges = Vec::new();
+    let mut explicit_borders = Vec::new();
     for (ri, tr) in rows.iter().enumerate() {
         for (ci, tc) in tr.children().filter(|n| n.tag_name().name() == "tc").enumerate() {
             let (r, c) = (ri as u32, ci as u32);
@@ -1212,41 +1306,153 @@ fn add_table(doc: &mut Document, h: &mut History, slide: ObjId, tbl: Node, g: kn
             }
             let gs = num(&tc, "gridSpan").unwrap_or(1.0) as u32;
             let rs = num(&tc, "rowSpan").unwrap_or(1.0) as u32;
+            let (re, ce) = ((r + rs.max(1) - 1).min(rn), (c + gs.max(1) - 1).min(cn));
             if gs > 1 || rs > 1 {
-                merges.push(kn_model::CellRange { row: r, col: c, rows: rs.min(r0 - r), cols: gs.min(c0 - c) });
+                merges.push(kn_model::CellRange { row: r, col: c, rows: re - r + 1, cols: ce - c + 1 });
             }
             if attr(&tc, "hMerge") == Some("1") || attr(&tc, "vMerge") == Some("1") {
                 continue;
             }
+            let block = (r, c, re, ce);
             let text: String = tc.descendants().filter(|n| n.tag_name().name() == "p").map(|p| p.descendants().filter(|t| t.tag_name().name() == "t").filter_map(|t| t.text()).collect::<String>()).collect::<Vec<_>>().join("\n");
             if !text.is_empty() {
                 let _ = doc.set_cell(h, id, r, c, &CellInput::Text(text));
             }
+            // the style's parts for this cell, in the order they apply, each with its region
+            if let Some(st) = style {
+                let mut parts: Vec<(&str, (u32, u32, u32, u32))> = vec![("wholeTbl", (0, 0, rn, cn))];
+                let (first_row, last_row, first_col, last_col) = (flag("firstRow"), flag("lastRow"), flag("firstCol"), flag("lastCol"));
+                if flag("bandRow") && !(first_row && r == 0) && !(last_row && r == rn) {
+                    let k = r - u32::from(first_row);
+                    parts.push((if k % 2 == 0 { "band1H" } else { "band2H" }, (r, 0, re, cn)));
+                }
+                if flag("bandCol") && !(first_col && c == 0) && !(last_col && c == cn) {
+                    let k = c - u32::from(first_col);
+                    parts.push((if k % 2 == 0 { "band1V" } else { "band2V" }, (0, c, rn, ce)));
+                }
+                if last_col && ce == cn {
+                    parts.push(("lastCol", (0, cn, rn, cn)));
+                }
+                if first_col && c == 0 {
+                    parts.push(("firstCol", (0, 0, rn, 0)));
+                }
+                if last_row && re == rn {
+                    parts.push(("lastRow", (rn, 0, rn, cn)));
+                }
+                if first_row && r == 0 {
+                    parts.push(("firstRow", (0, 0, 0, cn)));
+                }
+                let mut fill: Option<Option<Color>> = None;
+                let mut edges: [Option<Option<kn_model::format::StrokeSpec>>; 4] = [None, None, None, None];
+                let (mut bold, mut italic, mut color) = (false, false, None);
+                for (name, (gr0, gc0, gr1, gc1)) in parts {
+                    let Some(part) = child(&st, name) else { continue };
+                    if let Some(ts) = child(&part, "tcStyle") {
+                        if let Some(bdr) = child(&ts, "tcBdr") {
+                            let tags = [if c == gc0 { "left" } else { "insideV" }, if ce == gc1 { "right" } else { "insideV" }, if r == gr0 { "top" } else { "insideH" }, if re == gr1 { "bottom" } else { "insideH" }];
+                            for (i, tag) in tags.iter().enumerate() {
+                                let Some(e) = child(&bdr, tag) else { continue };
+                                if let Some(l) = child(&e, "ln") {
+                                    edges[i] = Some(ln_stroke(l));
+                                } else if let Some(c) = child(&e, "lnRef").and_then(|l| color_of(l, theme)) {
+                                    edges[i] = Some(Some(kn_model::format::StrokeSpec { color: c, width: 1.0, dash: kn_model::format::Dash::Solid }));
+                                }
+                            }
+                        }
+                        if let Some(f) = child(&ts, "fill") {
+                            if child(&f, "noFill").is_some() {
+                                fill = Some(None);
+                            } else if let Some(col) = child(&f, "solidFill").and_then(|s| color_of(s, theme)) {
+                                fill = Some(Some(col));
+                            }
+                        } else if let Some(col) = child(&ts, "fillRef").and_then(|f| color_of(f, theme)) {
+                            fill = Some(Some(col));
+                        }
+                    }
+                    if let Some(tx) = child(&part, "tcTxStyle") {
+                        bold |= attr(&tx, "b") == Some("on");
+                        italic |= attr(&tx, "i") == Some("on");
+                        if let Some(col) = color_of(tx, theme) {
+                            color = Some(col);
+                        }
+                    }
+                }
+                if let Some(Some(f)) = fill {
+                    let _ = doc.set_cells_fill(h, id, block, Some(&kn_model::format::FillSpec::Color(f)));
+                }
+                for (e, edge) in edges.iter().zip([BorderEdges::Left, BorderEdges::Right, BorderEdges::Top, BorderEdges::Bottom]) {
+                    if let Some(s) = e {
+                        let _ = doc.set_cells_border(h, id, block, edge, s.as_ref());
+                    }
+                }
+                if bold {
+                    let _ = doc.set_cells_text_prop(h, id, block, &kn_model::format::TextProp::Bold(true));
+                }
+                if italic {
+                    let _ = doc.set_cells_text_prop(h, id, block, &kn_model::format::TextProp::Italic(true));
+                }
+                if let Some(col) = color {
+                    let _ = doc.set_cells_text_prop(h, id, block, &kn_model::format::TextProp::Color(col));
+                }
+            }
+            // the cell's own look wins over the style's
             let tcpr = child(&tc, "tcPr");
             if let Some(f) = tcpr.and_then(|p| child(&p, "solidFill")).and_then(|s| color_of(s, theme)) {
-                let _ = doc.set_cells_fill(h, id, (r, c, r, c), Some(&kn_model::format::FillSpec::Color(f)));
+                let _ = doc.set_cells_fill(h, id, block, Some(&kn_model::format::FillSpec::Color(f)));
             }
             if let Some(rpr) = tc.descendants().find(|n| n.tag_name().name() == "rPr") {
                 if let Some(sz) = num(&rpr, "sz") {
-                    let _ = doc.set_cells_text_prop(h, id, (r, c, r, c), &kn_model::format::TextProp::Size(sz / 100.0));
+                    let _ = doc.set_cells_text_prop(h, id, block, &kn_model::format::TextProp::Size(sz / 100.0));
                 }
-                if attr(&rpr, "b") == Some("1") {
-                    let _ = doc.set_cells_text_prop(h, id, (r, c, r, c), &kn_model::format::TextProp::Bold(true));
+                if let Some(b) = attr(&rpr, "b") {
+                    let _ = doc.set_cells_text_prop(h, id, block, &kn_model::format::TextProp::Bold(b == "1"));
+                }
+                if attr(&rpr, "i") == Some("1") {
+                    let _ = doc.set_cells_text_prop(h, id, block, &kn_model::format::TextProp::Italic(true));
                 }
                 if let Some(col) = child(&rpr, "solidFill").and_then(|s| color_of(s, theme)) {
-                    let _ = doc.set_cells_text_prop(h, id, (r, c, r, c), &kn_model::format::TextProp::Color(col));
+                    let _ = doc.set_cells_text_prop(h, id, block, &kn_model::format::TextProp::Color(col));
                 }
             }
-            for (tag, edge) in [("lnL", kn_model::tablefmt::BorderEdges::Left), ("lnR", kn_model::tablefmt::BorderEdges::Right), ("lnT", kn_model::tablefmt::BorderEdges::Top), ("lnB", kn_model::tablefmt::BorderEdges::Bottom)] {
-                let Some(l) = tcpr.and_then(|p| child(&p, tag)) else { continue };
-                let stroke = if child(&l, "noFill").is_some() {
-                    None
-                } else {
-                    child(&l, "solidFill").and_then(|s| color_of(s, theme)).map(|c| kn_model::format::StrokeSpec { color: c, width: pt(num(&l, "w")).max(0.25), dash: kn_model::format::Dash::Solid })
+            if let Some(al) = tc.descendants().find(|n| n.tag_name().name() == "pPr").and_then(|p| attr(&p, "algn")) {
+                let a = match al {
+                    "ctr" => kn_model::tablecells::CellAlign::Center,
+                    "r" => kn_model::tablecells::CellAlign::Right,
+                    "just" | "dist" => kn_model::tablecells::CellAlign::Justify,
+                    _ => kn_model::tablecells::CellAlign::Left,
                 };
-                let _ = doc.set_cells_border(h, id, (r, c, r, c), edge, stroke.as_ref());
+                let _ = doc.set_cells_alignment(h, id, block, a);
+            }
+            if let Some(tp) = tcpr {
+                match attr(&tp, "anchor") {
+                    Some("ctr") => {
+                        let _ = doc.set_cells_valign(h, id, block, kn_model::VAlign::Middle);
+                    }
+                    Some("b") => {
+                        let _ = doc.set_cells_valign(h, id, block, kn_model::VAlign::Bottom);
+                    }
+                    _ => {}
+                }
+                let pad = [("marL", 0), ("marT", 1), ("marR", 2), ("marB", 3)].iter().fold(default_pad, |mut p, (k, i)| {
+                    if let Some(v) = num(&tp, k) {
+                        p[*i] = v / 12700.0;
+                    }
+                    p
+                });
+                if pad != default_pad {
+                    let _ = doc.set_cells_padding(h, id, block, pad);
+                }
+                for (tag, edge) in [("lnL", BorderEdges::Left), ("lnR", BorderEdges::Right), ("lnT", BorderEdges::Top), ("lnB", BorderEdges::Bottom)] {
+                    if let Some(l) = child(&tp, tag) {
+                        explicit_borders.push((block, edge, ln_stroke(l)));
+                    }
+                }
             }
         }
+    }
+    // the cells' own borders last, so a neighbour's style line doesn't cover them
+    for (block, edge, stroke) in explicit_borders {
+        let _ = doc.set_cells_border(h, id, block, edge, stroke.as_ref());
     }
     for m in merges {
         let _ = doc.merge_cells(h, id, m);
@@ -1336,6 +1542,140 @@ mod tests {
 
     fn testdata(name: &str) -> std::path::PathBuf {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata").join(name)
+    }
+
+    /// A one-slide package: the slide's shapes, its rels, and the master's / layout's.
+    fn deck(slide: &str, slide_rels: &str, master: &str, master_rels: &str, layout: &str, extra: &[(&str, Vec<u8>)]) -> Package {
+        let rels = |body: &str| format!(r#"{HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{body}</Relationships>"#).into_bytes();
+        let rel = |id: &str, t: &str| format!(r#"<Relationship Id="{id}" Type="{REL}/x" Target="{t}"/>"#);
+        let mut files: HashMap<String, Vec<u8>> = HashMap::new();
+        files.insert("ppt/presentation.xml".into(), format!(r#"{HEAD}<p:presentation {NS}><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#).into_bytes());
+        files.insert("ppt/_rels/presentation.xml.rels".into(), rels(&rel("rId2", "slides/slide1.xml")));
+        files.insert("ppt/slides/slide1.xml".into(), format!(r#"{HEAD}<p:sld {NS}{slide}"#).into_bytes());
+        files.insert("ppt/slides/_rels/slide1.xml.rels".into(), rels(&format!("{}{slide_rels}", rel("rId1", "../slideLayouts/slideLayout1.xml"))));
+        files.insert("ppt/slideLayouts/slideLayout1.xml".into(), format!(r#"{HEAD}<p:sldLayout {NS}{layout}"#).into_bytes());
+        files.insert("ppt/slideLayouts/_rels/slideLayout1.xml.rels".into(), rels(&rel("rId1", "../slideMasters/slideMaster1.xml")));
+        files.insert("ppt/slideMasters/slideMaster1.xml".into(), format!(r#"{HEAD}<p:sldMaster {NS}{master}"#).into_bytes());
+        files.insert("ppt/slideMasters/_rels/slideMaster1.xml.rels".into(), rels(master_rels));
+        for (n, b) in extra {
+            files.insert(n.to_string(), b.clone());
+        }
+        Package { files, def_sz: 18.0 }
+    }
+
+    fn tree(shapes: &str) -> String {
+        format!(r#"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{shapes}</p:spTree></p:cSld>"#)
+    }
+
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        sk::Pixmap::new(w, h).unwrap().encode_png().unwrap()
+    }
+
+    fn own(doc: &Document) -> Vec<Drawable> {
+        let slides = doc.slides();
+        doc.scene(&slides, 0).unwrap().drawables.into_iter().filter(|d| !d.from_template).collect()
+    }
+
+    const XFRM: &str = r#"<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="4000000" cy="3000000"/></a:xfrm></p:spPr>"#;
+
+    #[test]
+    fn mixed_bullets_are_per_paragraph() {
+        let sp = format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="t"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>{XFRM}<p:txBody><a:bodyPr/>
+  <a:p><a:r><a:t>Where it wins</a:t></a:r></a:p>
+  <a:p><a:pPr marL="457200" indent="-317500"><a:buChar char="•"/></a:pPr><a:r><a:t>First point</a:t></a:r></a:p>
+  <a:p><a:pPr marL="457200" indent="-317500"><a:buChar char="•"/></a:pPr><a:r><a:t>Second point</a:t></a:r></a:p>
+</p:txBody></p:sp>"#
+        );
+        let pkg = deck(&format!("{}</p:sld>", tree(&sp)), "", &format!("{}</p:sldMaster>", tree("")), "", &format!("{}</p:sldLayout>", tree("")), &[]);
+        let doc = build(&pkg, crate::themes::white().unwrap()).unwrap();
+        let tb = own(&doc).into_iter().find_map(|d| match d.kind {
+            DrawableKind::Shape(s) => s.text,
+            _ => None,
+        });
+        let tb = tb.expect("the text box");
+        let labels: Vec<bool> = tb.paragraphs.iter().map(|p| p.label.is_some()).collect();
+        assert_eq!(labels, vec![false, true, true], "heading plain, then two bullets");
+    }
+
+    #[test]
+    fn picture_crop_becomes_a_mask() {
+        let pic = format!(r#"<p:pic><p:nvPicPr><p:cNvPr id="2" name="p"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId3"/><a:srcRect l="12000" t="0" r="18000" b="25000"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>{XFRM}</p:pic>"#);
+        let rels = r#"<Relationship Id="rId3" Type="x" Target="../media/image1.png"/>"#;
+        let pkg = deck(&format!("{}</p:sld>", tree(&pic)), rels, &format!("{}</p:sldMaster>", tree("")), "", &format!("{}</p:sldLayout>", tree("")), &[("ppt/media/image1.png", png(100, 80))]);
+        let doc = build(&pkg, crate::themes::white().unwrap()).unwrap();
+        let d = own(&doc).into_iter().find(|d| matches!(d.kind, DrawableKind::Image(_))).expect("the picture");
+        let DrawableKind::Image(img) = &d.kind else { unreachable!() };
+        let (mg, _) = img.mask.clone().expect("a crop mask");
+        let (fw, fh) = (4000000.0 / 12700.0, 3000000.0 / 12700.0);
+        let close = |a: f32, b: f32| (a - b).abs() < 0.5;
+        // the whole picture, its mask showing the frame PowerPoint showed
+        assert!(close(d.geom.w, fw / 0.70) && close(d.geom.h, fh / 0.75), "picture {:?}", d.geom);
+        assert!(close(mg.x, 0.12 * fw / 0.70) && close(mg.y, 0.0) && close(mg.w, fw) && close(mg.h, fh), "mask {mg:?}");
+        assert!(close(d.geom.x + mg.x, 0.0) && close(d.geom.y + mg.y, 0.0), "the visible part stays in place");
+    }
+
+    #[test]
+    fn master_and_layout_artwork_and_background_come_along() {
+        let logo = format!(r#"<p:pic><p:nvPicPr><p:cNvPr id="5" name="logo"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId9"/></p:blipFill>{XFRM}</p:pic>"#);
+        let footer = format!(r#"<p:sp><p:nvSpPr><p:cNvPr id="6" name="footer"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>{XFRM}<p:txBody><a:bodyPr/><a:p><a:r><a:t>Company footer</a:t></a:r></a:p></p:txBody></p:sp>"#);
+        let title = format!(r#"<p:sp><p:nvSpPr><p:cNvPr id="7" name="Title"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>{XFRM}<p:txBody><a:bodyPr/><a:p><a:r><a:t>Click to edit</a:t></a:r></a:p></p:txBody></p:sp>"#);
+        let bg = r#"<p:bg><p:bgPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></p:bgPr></p:bg>"#;
+        let master = format!("{}</p:sldMaster>", tree(&format!("{logo}{footer}{title}")).replacen("<p:cSld>", &format!("<p:cSld>{bg}"), 1));
+        let mrels = r#"<Relationship Id="rId9" Type="x" Target="../media/logo.png"/><Relationship Id="rId1" Type="x" Target="../theme/theme1.xml"/>"#;
+        let media = [("ppt/media/logo.png", png(20, 20))];
+        let open = |slide_attr: &str, layout_attr: &str| {
+            let pkg = deck(&format!("{}</p:sld>", tree("")).replacen('>', &format!("{slide_attr}>"), 1), "", &master, mrels, &format!("{}</p:sldLayout>", tree("")).replacen('>', &format!("{layout_attr}>"), 1), &media);
+            build(&pkg, crate::themes::white().unwrap()).unwrap()
+        };
+        let doc = open("", "");
+        let objs = own(&doc);
+        assert!(objs.iter().any(|d| matches!(d.kind, DrawableKind::Image(_))), "the master's logo");
+        let texts: Vec<String> = objs.iter().filter_map(|d| match &d.kind {
+            DrawableKind::Shape(s) => s.text.as_ref().map(|t| t.text.clone()),
+            _ => None,
+        }).collect();
+        assert_eq!(texts, vec!["Company footer".to_string()], "the footer, not the title placeholder");
+        let slides = doc.slides();
+        assert!(matches!(doc.scene(&slides, 0).unwrap().background, Fill::Color(c) if c.r > 0.99 && c.g < 0.01), "the master's background");
+        // showMasterSp="0" on the slide, or on its layout, hides the master's artwork
+        assert!(own(&open(r#" showMasterSp="0""#, "")).is_empty());
+        assert!(own(&open("", r#" showMasterSp="0""#)).is_empty());
+    }
+
+    #[test]
+    fn table_style_and_cell_layout() {
+        let style_id = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
+        let ln = r#"<a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>"#;
+        let bdr: String = ["left", "right", "top", "bottom", "insideH", "insideV"].iter().map(|e| format!("<a:{e}>{ln}</a:{e}>")).collect();
+        let styles = format!(
+            r#"{HEAD}<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{style_id}"><a:tblStyle styleId="{style_id}" styleName="Grid"><a:wholeTbl><a:tcStyle><a:tcBdr>{bdr}</a:tcBdr></a:tcStyle></a:wholeTbl><a:firstRow><a:tcTxStyle b="on"/><a:tcStyle><a:fill><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:fill></a:tcStyle></a:firstRow></a:tblStyle></a:tblStyleLst>"#
+        );
+        let cell = |t: &str, extra: &str| format!(r#"<a:tc><a:txBody><a:bodyPr/><a:p><a:pPr algn="ctr"/><a:r><a:t>{t}</a:t></a:r></a:p></a:txBody><a:tcPr{extra}/></a:tc>"#);
+        let rows: String = (0..2).map(|r| format!(r#"<a:tr h="370840">{}{}</a:tr>"#, cell(&format!("r{r}a"), r#" anchor="ctr" marL="0""#), cell(&format!("r{r}b"), ""))).collect();
+        let frame = format!(
+            r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="t"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="4000000" cy="741680"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>{style_id}</a:tableStyleId></a:tblPr><a:tblGrid><a:gridCol w="2000000"/><a:gridCol w="2000000"/></a:tblGrid>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#
+        );
+        let pkg = deck(&format!("{}</p:sld>", tree(&frame)), "", &format!("{}</p:sldMaster>", tree("")), "", &format!("{}</p:sldLayout>", tree("")), &[("ppt/tableStyles.xml", styles.into_bytes())]);
+        let doc = build(&pkg, crate::themes::white().unwrap()).unwrap();
+        let t = own(&doc).into_iter().find_map(|d| match d.kind {
+            DrawableKind::Table(t) => Some(t),
+            _ => None,
+        });
+        let t = t.expect("the table");
+        assert_eq!((t.rows, t.cols), (2, 2));
+        // the style's grid: every line, outside and in
+        assert!(t.h_strokes.iter().all(|s| s.is_some()), "horizontal lines {:?}", t.h_strokes);
+        assert!(t.v_strokes.iter().all(|s| s.is_some()), "vertical lines {:?}", t.v_strokes);
+        // the header row's fill and bold text; the body's none
+        assert!(matches!(t.cell_styles[0].fill, Fill::Color(c) if c.b > 0.99 && c.r < 0.01));
+        assert!(t.cell_styles[0].text.bold && !t.cell_styles[2].text.bold);
+        assert!(!matches!(t.cell_styles[2].fill, Fill::Color(c) if c.b > 0.99 && c.r < 0.01));
+        // the cells' own alignment, anchor and insets
+        let (a, b) = (&t.cell_styles[2], &t.cell_styles[3]);
+        assert_eq!(a.align, kn_model::Align::Center);
+        assert_eq!((a.valign, b.valign), (kn_model::VAlign::Middle, kn_model::VAlign::Top));
+        assert!(a.padding[0].abs() < 0.01 && (b.padding[0] - 7.2).abs() < 0.01 && (b.padding[1] - 3.6).abs() < 0.01, "{:?} {:?}", a.padding, b.padding);
     }
 
     #[cfg_attr(not(private_testdata), ignore = "needs the private test files")]
