@@ -1,6 +1,6 @@
 //! File > Export To: PDF, Images (PNG / JPEG), Movie and Animated GIF, like Keynote's Export
-//! dialog. Movies and GIFs show each slide for a set time (made with ffmpeg); builds and
-//! transitions are not in them yet. File > Print makes a PDF and opens it to print.
+//! dialog. Movies and GIFs (made with ffmpeg) either show each slide for a set time, or record
+//! the show itself with its builds and transitions (play::Recording, with a progress bar). File > Print makes a PDF and opens it to print.
 //!
 //! Exports render one slide per frame (with a progress bar) so the UI never freezes.
 
@@ -373,6 +373,12 @@ fn start_job(app: &mut App, path: PathBuf) {
     let frames: Option<PathBuf> = None;
     #[cfg(not(target_arch = "wasm32"))]
     let frames = matches!(format, Format::Movie | Format::Gif).then(|| std::env::temp_dir().join(format!("kn-export-{}", std::process::id())));
+    // (before the show is recorded: without ffmpeg it would only fail at the end)
+    #[cfg(not(target_arch = "wasm32"))]
+    if frames.is_some() && !ffmpeg_available() {
+        app.notify("Movie and animated GIF export need ffmpeg: install it (ffmpeg.org) and try again");
+        return;
+    }
     // with builds and transitions: record the show itself
     if let (Some(dir), true) = (frames.clone(), app.export.animated) {
         let _ = std::fs::remove_dir_all(&dir);
@@ -554,8 +560,8 @@ pub fn finish_recording(app: &mut App, dir: PathBuf, out: PathBuf, format: Forma
 fn encode_frames(format: Format, frames: &std::path::Path, out: &std::path::Path, fps: f32) -> Result<(), String> {
     let input = frames.join("f%05d.png");
     let rate = format!("{fps}");
-    let mut cmd = std::process::Command::new("timeout");
-    cmd.arg("3600").arg("ffmpeg").args(["-y", "-loglevel", "error", "-framerate", &rate, "-i"]).arg(&input);
+    let mut cmd = std::process::Command::new("ffmpeg");
+    cmd.args(["-y", "-loglevel", "error", "-framerate", &rate, "-i"]).arg(&input);
     match format {
         Format::Gif => {
             cmd.args(["-vf", "split[a][b];[a]palettegen[p];[b][p]paletteuse", "-loop", "0"]);
@@ -564,20 +570,16 @@ fn encode_frames(format: Format, frames: &std::path::Path, out: &std::path::Path
             cmd.args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-movflags", "+faststart"]);
         }
     }
-    let o = cmd.arg(out).stdin(std::process::Stdio::null()).output().map_err(|e| format!("ffmpeg is needed for this export ({e})"))?;
-    if o.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("ffmpeg failed").to_string())
-    }
+    cmd.arg(out);
+    run_ffmpeg(cmd, std::time::Duration::from_secs(3600))
 }
 
 /// Movie (H.264 MP4) or animated GIF from numbered PNG frames, one per slide, with ffmpeg.
 fn encode(format: Format, frames: &std::path::Path, out: &std::path::Path, secs: f32) -> Result<(), String> {
     let input = frames.join("f%04d.png");
     let rate = format!("1/{secs}");
-    let mut cmd = std::process::Command::new("timeout");
-    cmd.arg("1800").arg("ffmpeg").args(["-y", "-loglevel", "error", "-framerate", &rate, "-i"]).arg(&input);
+    let mut cmd = std::process::Command::new("ffmpeg");
+    cmd.args(["-y", "-loglevel", "error", "-framerate", &rate, "-i"]).arg(&input);
     match format {
         Format::Gif => {
             cmd.args(["-vf", "split[a][b];[a]palettegen[p];[b][p]paletteuse", "-loop", "0"]);
@@ -586,11 +588,50 @@ fn encode(format: Format, frames: &std::path::Path, out: &std::path::Path, secs:
             cmd.args(["-c:v", "libx264", "-r", "30", "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-movflags", "+faststart"]);
         }
     }
-    let o = cmd.arg(out).stdin(std::process::Stdio::null()).output().map_err(|e| format!("ffmpeg is needed for this export ({e})"))?;
-    if o.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("ffmpeg failed").to_string())
+    cmd.arg(out);
+    run_ffmpeg(cmd, std::time::Duration::from_secs(1800))
+}
+
+/// Whether ffmpeg can be run.
+#[cfg(not(target_arch = "wasm32"))]
+fn ffmpeg_available() -> bool {
+    let mut cmd = std::process::Command::new("ffmpeg");
+    cmd.arg("-version").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    kn_ui::no_console(&mut cmd).status().is_ok_and(|s| s.success())
+}
+
+/// Run ffmpeg, stopped after `limit` (GNU `timeout` isn't there on Windows or macOS); the
+/// error is the last line it printed.
+fn run_ffmpeg(mut cmd: std::process::Command, limit: std::time::Duration) -> Result<(), String> {
+    use std::process::Stdio;
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let mut child = kn_ui::no_console(&mut cmd).spawn().map_err(|e| format!("ffmpeg is needed for this export ({e})"))?;
+    // (read on a thread, so a chatty ffmpeg never blocks on a full pipe)
+    let mut stderr = child.stderr.take();
+    let reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(e) = stderr.as_mut() {
+            let _ = std::io::Read::read_to_string(e, &mut s);
+        }
+        s
+    });
+    let t0 = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) if t0.elapsed() < limit => std::thread::sleep(std::time::Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let err = reader.join().unwrap_or_default();
+    match status {
+        Some(st) if st.success() => Ok(()),
+        Some(_) => Err(err.lines().last().unwrap_or("ffmpeg failed").to_string()),
+        None => Err("ffmpeg took too long".into()),
     }
 }
 

@@ -21,7 +21,7 @@ pub struct MediaBrowser {
 }
 
 pub struct Recorder {
-    child: std::process::Child,
+    mic: kn_ui::mic::Mic,
     path: PathBuf,
     started: Instant,
 }
@@ -123,23 +123,15 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let path = std::env::temp_dir().join(format!("keynote-recording-{}.wav", std::process::id()));
-                let child = std::process::Command::new("pw-record")
-                    .arg(&path)
-                    .stdin(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn()
-                    .or_else(|_| std::process::Command::new("arecord").args(["-f", "cd"]).arg(&path).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn());
-                match child {
-                    Ok(child) => app.media.recorder = Some(Recorder { child, path, started: Instant::now() }),
+                match kn_ui::mic::start(&path) {
+                    Ok(mic) => app.media.recorder = Some(Recorder { mic, path, started: Instant::now() }),
                     Err(e) => app.notify(format!("Couldn't start recording: {e}")),
                 }
             }
         }
         if stop || (!open && app.media.recorder.is_some()) {
-            if let Some(mut r) = app.media.recorder.take() {
-                // stop politely so the file is finished properly
-                let _ = std::process::Command::new("kill").args(["-INT", &r.child.id().to_string()]).status();
-                let _ = r.child.wait();
+            if let Some(r) = app.media.recorder.take() {
+                r.mic.stop();
                 if stop {
                     // a compressed copy (Keynote records AAC) when ffmpeg is there
                     let m4a = r.path.with_extension("m4a");

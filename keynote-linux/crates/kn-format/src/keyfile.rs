@@ -84,20 +84,7 @@ impl KeyFile {
             let mut files = Vec::new();
             collect_dir(path, path, &mut files)?;
             // a Keynote package keeps its Index/ files in Index.zip
-            if let Some(pos) = files.iter().position(|f| f.0 == "Index.zip") {
-                let (_, zip) = files.remove(pos);
-                let mut ar = zip::ZipArchive::new(std::io::Cursor::new(zip))?;
-                for i in 0..ar.len() {
-                    let mut f = ar.by_index(i)?;
-                    if f.is_dir() {
-                        continue;
-                    }
-                    let name = f.name()?.to_string();
-                    let mut b = Vec::new();
-                    std::io::Read::read_to_end(&mut f, &mut b)?;
-                    files.push((name, b));
-                }
-            }
+            expand_index_zip(&mut files)?;
             files.sort_by(|a, b| a.0.cmp(&b.0));
             return KeyFile::from_files(files);
         }
@@ -133,6 +120,21 @@ impl KeyFile {
                 })
                 .unwrap_or_default();
             return Err(Error::NeedsPassword(hint));
+        }
+        // a package (folder) sent as a ZIP, as it often arrives from a Mac: read it whole
+        let names: Vec<String> = (0..z.len()).filter_map(|i| z.by_index_raw(i).ok().map(|f| entry_name(f.name_raw()))).collect();
+        if !is_plain_zip(names.iter().map(String::as_str)) {
+            let mut files = Vec::new();
+            for i in 0..z.len() {
+                let mut f = z.by_index(i)?;
+                if f.is_dir() {
+                    continue;
+                }
+                let mut buf = Vec::with_capacity(f.size() as usize);
+                f.read_to_end(&mut buf)?;
+                files.push((entry_name(f.name_raw()), buf));
+            }
+            return KeyFile::from_files(unwrap_package(files)?);
         }
         let mut eager: Vec<(String, Vec<u8>)> = Vec::new();
         let mut lazy_names: Vec<(usize, String, usize)> = Vec::new();
@@ -202,7 +204,7 @@ impl KeyFile {
             f.read_to_end(&mut buf)?;
             files.push((name, buf));
         }
-        KeyFile::from_files(files)
+        KeyFile::from_files(unwrap_package(files)?)
     }
 
     pub fn from_files(files: Vec<(String, Vec<u8>)>) -> Result<KeyFile, Error> {
@@ -644,6 +646,67 @@ impl KeyFile {
     }
 }
 
+/// Whether a ZIP is a single-file document as Keynote, Numbers and Pages write it: its
+/// `Index/` files at the top, `/` separators, no `Index.zip` inside.
+fn is_plain_zip<'a>(names: impl Iterator<Item = &'a str>) -> bool {
+    let mut index = false;
+    for n in names {
+        if n.contains('\\') || n == "Index.zip" || n.ends_with("/Index.zip") {
+            return false;
+        }
+        index |= n.starts_with("Index/");
+    }
+    index
+}
+
+/// The files of a document whatever shape its ZIP came in: a package folder zipped with its
+/// folder (`Talk.key/Index.zip`, `Talk.key/Data/…`) or without it (`Index.zip` at the top, as
+/// in the package itself), `\` separators (some Windows zip tools) and a Mac's `__MACOSX/`
+/// extras. A plain single-file document comes back as it is.
+fn unwrap_package(files: Vec<(String, Vec<u8>)>) -> Result<Vec<(String, Vec<u8>)>, Error> {
+    if is_plain_zip(files.iter().map(|f| f.0.as_str())) {
+        return Ok(files);
+    }
+    let mut files: Vec<(String, Vec<u8>)> = files
+        .into_iter()
+        .map(|(n, b)| (n.replace('\\', "/"), b))
+        .filter(|(n, _)| !n.starts_with("__MACOSX/") && !n.ends_with('/'))
+        .collect();
+    let at_top = |n: &str| n == "Index.zip" || n.starts_with("Index/");
+    if !files.iter().any(|f| at_top(&f.0)) {
+        // the one folder holding Index.zip or Index/
+        let folder = files.iter().find_map(|(n, _)| {
+            let (dir, rest) = n.split_once('/')?;
+            at_top(rest).then(|| format!("{dir}/"))
+        });
+        if let Some(folder) = folder {
+            files = files.into_iter().filter_map(|(n, b)| n.strip_prefix(&folder).map(|r| (r.to_string(), b))).collect();
+        }
+    }
+    if expand_index_zip(&mut files)? {
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+    }
+    Ok(files)
+}
+
+/// A package keeps its `Index/` files in `Index.zip`: put them in `files` in its place.
+fn expand_index_zip(files: &mut Vec<(String, Vec<u8>)>) -> Result<bool, Error> {
+    let Some(pos) = files.iter().position(|f| f.0 == "Index.zip") else { return Ok(false) };
+    let (_, zip) = files.remove(pos);
+    let mut ar = zip::ZipArchive::new(std::io::Cursor::new(zip))?;
+    for i in 0..ar.len() {
+        let mut f = ar.by_index(i)?;
+        if f.is_dir() {
+            continue;
+        }
+        let name = entry_name(f.name_raw()).replace('\\', "/");
+        let mut b = Vec::new();
+        f.read_to_end(&mut b)?;
+        files.push((name, b));
+    }
+    Ok(true)
+}
+
 fn collect_dir(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) -> Result<(), Error> {
     for e in std::fs::read_dir(dir)? {
         let p = e?.path();
@@ -881,5 +944,83 @@ mod resource_tests {
         assert_eq!(&bmp[54..57], &[0x99, 0x66, 0x33]);
         assert!(super::resource_average("zz_test/unknown").is_none());
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod package_zip_tests {
+    use std::io::Write;
+
+    fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (n, b) in files {
+            z.start_file(*n, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(b).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    }
+
+    fn names(files: Vec<(String, Vec<u8>)>) -> Vec<String> {
+        files.into_iter().map(|f| f.0).collect()
+    }
+
+    /// A Keynote package sent as a ZIP (#18: it opened as an empty window): its Index.zip is
+    /// read, with or without the package's own folder around it.
+    #[test]
+    fn package_sent_as_zip() {
+        let index = zip(&[("Index/Document.iwa", b"d"), ("Index/Slide-1.iwa", b"s")]);
+        let want = vec!["Data/pic.jpg", "Index/Document.iwa", "Index/Slide-1.iwa", "Metadata/Properties.plist"];
+        let bare = vec![("Index.zip".to_string(), index.clone()), ("Data/pic.jpg".into(), b"p".to_vec()), ("Metadata/Properties.plist".into(), b"m".to_vec())];
+        assert_eq!(names(super::unwrap_package(bare).unwrap()), want);
+        let wrapped = vec![
+            ("Talk.key/Index.zip".to_string(), index),
+            ("Talk.key/Data/pic.jpg".into(), b"p".to_vec()),
+            ("Talk.key/Metadata/Properties.plist".into(), b"m".to_vec()),
+            ("__MACOSX/Talk.key/._Index.zip".into(), b"x".to_vec()),
+        ];
+        assert_eq!(names(super::unwrap_package(wrapped).unwrap()), want);
+    }
+
+    /// Windows zip tools' backslashes, and a zipped single-file document's folder.
+    #[test]
+    fn backslashes_and_folder() {
+        let files = vec![("Talk\\Index\\Document.iwa".to_string(), b"d".to_vec()), ("Talk\\Data\\pic.jpg".into(), b"p".to_vec())];
+        assert_eq!(names(super::unwrap_package(files).unwrap()), vec!["Index/Document.iwa", "Data/pic.jpg"]);
+    }
+
+    /// An ordinary single-file document is left exactly as it is (order included).
+    #[test]
+    fn plain_document_unchanged() {
+        let files = vec![("Index/Slide-2.iwa".to_string(), b"s".to_vec()), ("Data/a.png".into(), b"a".to_vec()), ("Index/Document.iwa".into(), b"d".to_vec())];
+        assert!(super::is_plain_zip(files.iter().map(|f| f.0.as_str())));
+        assert_eq!(names(super::unwrap_package(files).unwrap()), vec!["Index/Slide-2.iwa", "Data/a.png", "Index/Document.iwa"]);
+    }
+
+    /// End to end: a real presentation repackaged as a zipped package opens with its slides.
+    #[test]
+    fn open_zipped_package() {
+        let theme = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../kn-app/data/themes/Bloom.key");
+        let Ok(bytes) = std::fs::read(&theme) else { return eprintln!("skipped: no Bloom.key") };
+        let plain = super::KeyFile::from_zip(&bytes).unwrap();
+        let mut src = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let (mut index, mut rest) = (Vec::new(), Vec::new());
+        for i in 0..src.len() {
+            let mut f = src.by_index(i).unwrap();
+            let mut b = Vec::new();
+            std::io::Read::read_to_end(&mut f, &mut b).unwrap();
+            let n = f.name().unwrap().to_string();
+            if n.starts_with("Index/") { index.push((n, b)) } else { rest.push((format!("Bloom.key/{n}"), b)) }
+        }
+        let index = zip(&index.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect::<Vec<_>>());
+        rest.push(("Bloom.key/Index.zip".into(), index));
+        let pkg = zip(&rest.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect::<Vec<_>>());
+        let path = std::env::temp_dir().join(format!("kd-pkgzip-{}.key", std::process::id()));
+        std::fs::write(&path, &pkg).unwrap();
+        let opened = super::KeyFile::open(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(opened.first_of("KN.ShowArchive").is_some());
+        assert_eq!(opened.objects_of("KN.SlideArchive").count(), plain.objects_of("KN.SlideArchive").count());
+        assert!(opened.entries.iter().any(|e| e.name.starts_with("Data/")));
+        assert!(super::KeyFile::from_zip(&pkg).unwrap().first_of("KN.ShowArchive").is_some());
     }
 }

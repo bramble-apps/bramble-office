@@ -21,6 +21,7 @@ pub mod form;
 pub mod glass;
 pub mod gpu;
 pub mod media;
+pub mod mic;
 pub mod icons;
 pub mod press;
 pub mod scale;
@@ -124,6 +125,17 @@ pub fn settings_grid<R>(ui: &mut egui::Ui, id: &str, spacing: [f32; 2], body: im
     } else {
         egui::Grid::new(id).num_columns(2).spacing(spacing).show(ui, body).inner
     }
+}
+
+/// A helper program run without a console window popping up (Windows; elsewhere as it is).
+pub fn no_console(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd
 }
 
 /// The system's "open this" command for a web address, file or folder (xdg-open on Linux,

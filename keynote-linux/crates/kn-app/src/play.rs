@@ -245,7 +245,7 @@ impl Drop for PrepWorker {
 
 /// Play > Record Slideshow in progress.
 pub struct Narration {
-    mic: Option<std::process::Child>,
+    mic: Option<kn_ui::mic::Mic>,
     wav: std::path::PathBuf,
     started: Instant,
     events: Vec<kn_model::recording::NavEvent>,
@@ -295,6 +295,22 @@ fn stop_frame_clock() {
     if let Ok(mut c) = FRAME_CLOCK.lock() {
         *c = None;
     }
+}
+
+/// Height of the progress bar under the slides while a movie is exported.
+const RECORD_BAR: f32 = 56.0;
+
+/// Exporting a movie: which slide it is at, as a progress bar under the slides.
+fn record_progress(ui: &egui::Ui, screen: Rect, rec: &Recording, index: usize, slides: usize) {
+    let n = slides.max(1);
+    let at = (index + 1).min(n);
+    let bar = Rect::from_min_max(egui::pos2(screen.min.x, screen.max.y - RECORD_BAR), screen.max);
+    let p = ui.painter_at(bar);
+    let track = Rect::from_center_size(bar.center() + egui::vec2(0.0, 9.0), egui::vec2((bar.width() - 32.0).clamp(40.0, 480.0), 6.0));
+    p.rect_filled(track, 3.0, Color32::from_white_alpha(40));
+    p.rect_filled(Rect::from_min_size(track.min, egui::vec2(track.width() * at as f32 / n as f32, track.height())), 3.0, Color32::from_rgb(0x0a, 0x84, 0xff));
+    let what = if rec.format == crate::export::Format::Gif { "animated GIF" } else { "movie" };
+    p.text(track.center_top() - egui::vec2(0.0, 7.0), egui::Align2::CENTER_BOTTOM, format!("Exporting the {what}: slide {at} of {n}, as the show plays"), egui::FontId::proportional(13.0), Color32::from_white_alpha(200));
 }
 
 /// After drawing a recorded frame: ask for its screenshot; when it arrives, keep the slide part
@@ -1362,7 +1378,8 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
     };
     // where the slides go: this window, or the presenter window when swapped
     let slides_here = !play.presenter.swapped;
-    let slide_screen = screen;
+    // exporting a movie: the slides above a progress bar (which isn't in the movie)
+    let slide_screen = if play.recording.is_some() { Rect::from_min_max(screen.min, egui::pos2(screen.max.x, screen.max.y - RECORD_BAR)) } else { screen };
     let size = scene.size;
     // Settings > Slideshow > Scale slides up to fit display (off: never above 100 %)
     let max_k = if app.settings.scale_slides_up { f32::INFINITY } else { 1.0 / ctx.pixels_per_point() };
@@ -1822,6 +1839,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     if let Some(rec) = play.recording.as_mut() {
+        record_progress(ui, screen, rec, play.index, app.slides.len());
         record_frame(rec, &ctx, rect);
     }
     if let Some(n) = play.narration.as_mut() {
@@ -1877,8 +1895,8 @@ pub fn narration_done(app: &mut App, audio: Option<std::path::PathBuf>) {
     finish_narration(app, n);
 }
 
-/// Start Play > Record Slideshow from slide `from`: the microphone is recorded (PipeWire's
-/// pw-record, else ALSA's arecord) while the show runs.
+/// Start Play > Record Slideshow from slide `from`: the microphone is recorded (kn_ui::mic)
+/// while the show runs.
 pub fn start_narration(app: &mut App, from: usize) {
     #[cfg(target_arch = "wasm32")]
     {
@@ -1896,21 +1914,21 @@ pub fn start_narration(app: &mut App, from: usize) {
         let _ = std::fs::create_dir_all(&dir);
         let wav = dir.join("narration.wav");
         let _ = std::fs::remove_file(&wav);
-        let null = || std::process::Stdio::null();
         // KN_NO_MIC (automated checks): timing only, silent narration
         // (Android: the front end records the sound itself)
-        let mic = if std::env::var_os("KN_NO_MIC").is_some() || cfg!(target_os = "android") { None } else { std::process::Command::new("pw-record")
-            .args(["--rate", "48000", "--channels", "2"])
-            .arg(&wav)
-            .stdin(null())
-            .stdout(null())
-            .stderr(null())
-            .spawn()
-            .or_else(|_| std::process::Command::new("arecord").args(["-f", "dat"]).arg(&wav).stdin(null()).stdout(null()).stderr(null()).spawn())
-            .ok() };
-        if mic.is_none() && std::env::var_os("KN_NO_MIC").is_none() && !cfg!(target_os = "android") {
-            app.notify("No microphone recorder found (pw-record or arecord): recording the timing only");
-        }
+        let mic = if std::env::var_os("KN_NO_MIC").is_some() || cfg!(target_os = "android") { None } else {
+            match kn_ui::mic::start(&wav) {
+                Ok(m) => Some(m),
+                Err(e) if cfg!(target_os = "windows") => {
+                    app.notify(format!("Couldn't record the microphone ({e}): recording the timing only"));
+                    None
+                }
+                Err(_) => {
+                    app.notify("No microphone recorder found (pw-record or arecord): recording the timing only");
+                    None
+                }
+            }
+        };
         app.start_play(from, false);
         if let Some(p) = app.play.as_mut() {
             p.narration = Some(Narration { mic, wav, started: Instant::now(), events: Vec::new(), last: None, anim_since: None, was_anim: false, pending_end: None });
@@ -1965,18 +1983,8 @@ pub fn start_replay(app: &mut App, ctx: &egui::Context) {
 /// Keynote) and store the recording.
 fn finish_narration(app: &mut App, mut n: Narration) {
     let duration = n.started.elapsed().as_secs_f64();
-    if let Some(mut mic) = n.mic.take() {
-        // SIGINT lets the recorder finish the WAV header
-        let _ = std::process::Command::new("kill").args(["-INT", &mic.id().to_string()]).status();
-        let t0 = Instant::now();
-        while t0.elapsed() < Duration::from_secs(3) {
-            if let Ok(Some(_)) = mic.try_wait() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let _ = mic.kill();
-        let _ = mic.wait();
+    if let Some(mic) = n.mic.take() {
+        mic.stop();
     }
     if n.events.len() < 1 || duration < 0.5 {
         app.notify("The recording was too short to keep");

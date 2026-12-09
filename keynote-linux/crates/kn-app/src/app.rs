@@ -562,6 +562,11 @@ impl App {
                         Some((pw, hint)) => Document::open_with_password(&p, pw, hint),
                         None => Document::open(&p),
                     };
+                    // (a ZIP of something else would open as an empty window with nothing to play)
+                    let opened = opened.and_then(|d| match d.show() {
+                        Some(_) => Ok(d),
+                        None => Err(kn_format::Error::Invalid("no Keynote presentation was found in it".into())),
+                    });
                     opened.map(|mut d| {
                         if let Some(dir) = crate::themes::theme_dir() {
                             d.find_layout_donor(&dir);

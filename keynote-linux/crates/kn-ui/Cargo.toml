@@ -69,6 +69,10 @@ web-sys = { version = "0.3", features = [
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 window-vibrancy = "0.6"
 
+# mic.rs: recording the microphone (WASAPI; Linux runs pw-record / arecord)
+[target.'cfg(target_os = "windows")'.dependencies]
+cpal = "0.18.2"
+
 # macOS: our own NSVisualEffectView, put BEHIND the content view (window-vibrancy adds it as a
 # subview of the content view, which on a layer-backed Metal view covers everything drawn)
 [target.'cfg(target_os = "macos")'.dependencies]

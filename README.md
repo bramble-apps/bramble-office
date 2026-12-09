@@ -93,7 +93,9 @@ was, so a document can go back and forth with a Mac. Highlights:
    then **Run anyway**.
 
 Needs Windows 10 or 11, 64-bit, and a graphics card with DirectX 12, Vulkan or OpenGL 3.3 (any PC from the
-last ten years). Nothing else to install.
+last ten years). Nothing else to install, except for movies and sound: playing them, exporting a movie or
+animated GIF, and saving a recorded slideshow use [ffmpeg](https://ffmpeg.org/download.html)
+(`winget install ffmpeg` in PowerShell).
 
 ### macOS
 
