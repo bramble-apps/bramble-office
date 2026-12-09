@@ -116,16 +116,19 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
 /// File > Print…: a PDF of the slides opened in the PDF viewer (print from there).
 pub fn print(app: &mut App) {
     let stem = app.doc.as_ref().and_then(|d| d.path.as_ref()).and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into());
-    app.export.format = Format::Pdf;
-    app.export.print = true;
     #[cfg(target_arch = "wasm32")]
     {
+        app.export.format = Format::Pdf;
+        app.export.print = true;
         start_job(app, PathBuf::from(format!("{stem}.pdf")));
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
+        // (no home folder: nothing changes, as before)
         let Some(dir) = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache/keydeck/print")) else { return };
         let _ = std::fs::create_dir_all(&dir);
+        app.export.format = Format::Pdf;
+        app.export.print = true;
         start_job(app, dir.join(format!("{stem}.pdf")));
     }
 }
@@ -728,6 +731,7 @@ fn images_zip_bytes(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
 }
 
 /// File > Export To > PowerPoint: one picture per slide (Office Open XML), notes included.
+#[cfg(target_arch = "wasm32")]
 fn pptx_bytes(job: &Job, notes: &[String]) -> Result<Vec<u8>, String> {
     let mut cur = std::io::Cursor::new(Vec::new());
     write_pptx_to(job, notes, &mut cur)?;

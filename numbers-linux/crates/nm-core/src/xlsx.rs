@@ -738,7 +738,14 @@ pub fn write_xlsx_full(wb: &crate::Workbook, out: &std::path::Path, keep_values:
     // written next to the file, then moved over it (a failed save leaves the old file)
     let tmp = out.with_extension("xlsx.partial");
     let f = std::fs::File::create(&tmp)?;
-    let n = write_xlsx_full_to(wb, f, keep_values, extras)?;
+    // (a workbook that can't be written leaves no half-made file behind)
+    let n = match write_xlsx_full_to(wb, f, keep_values, extras) {
+        Ok(n) => n,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+    };
     std::fs::rename(&tmp, out)?;
     Ok(n)
 }

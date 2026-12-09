@@ -235,6 +235,12 @@ jobs:
 
   web:
     if: ${{ github.event_name == 'push' || inputs.systems == 'all' || inputs.systems == 'web' }}
+    # (a failed browser build never holds back the desktop and Android downloads: the release
+    # goes out without the web zips)
+    continue-on-error: true
+    timeout-minutes: 60
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -251,7 +257,7 @@ jobs:
       - name: WebAssembly tools
         uses: taiki-e/install-action@v2
         with:
-          tool: trunk,wasm-bindgen-cli
+          tool: trunk@0.22.2,wasm-bindgen-cli@0.2.129
       - name: Package tools
         run: |
           sudo apt-get -o Acquire::Retries=5 update

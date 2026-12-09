@@ -139,7 +139,8 @@ if [ "$PACKAGE" -eq 1 ]; then
   done
   if [ -d "$ROOT/dist/web/keydeck" ] && [ -d "$ROOT/dist/web/values" ] && [ -d "$ROOT/dist/web/letters" ]; then
     stage="$(mktemp -d)"
-    trap 'rm -rf "$stage"' EXIT
+    # (one trap for both staging folders: a second trap would replace this one)
+    trap 'rm -rf "${stage:-}" "${stage_tag:-}"' EXIT
     mkdir -p "$stage/bramble-office-web"
     cp -R "$ROOT/dist/web/keydeck" "$ROOT/dist/web/values" "$ROOT/dist/web/letters" "$stage/bramble-office-web/"
     cp "$ROOT/LICENSE" "$ROOT/README.md" "$stage/bramble-office-web/"
@@ -152,7 +153,7 @@ if [ -n "$PACKAGE_TAG" ]; then
   echo ""
   echo "==> Packaging single-root host bundles for tag '${PACKAGE_TAG}' in dist/"
   stage_tag="$(mktemp -d)"
-  trap 'rm -rf "$stage_tag"' EXIT
+  trap 'rm -rf "${stage:-}" "${stage_tag:-}"' EXIT
   tarballs=()
   for app in "${APPS[@]}"; do
     dir_name="${app}-web-${PACKAGE_TAG}"

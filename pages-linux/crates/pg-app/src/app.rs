@@ -56,6 +56,7 @@ impl ReadFile {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
     pub fn read_bytes(name: &str, bytes: &[u8]) -> Self {
         let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
         match ext.as_str() {

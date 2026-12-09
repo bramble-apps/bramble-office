@@ -2011,7 +2011,7 @@ dependencies = [
 
 [[package]]
 name = "nm-web"
-version = "0.5.2"
+version = "0.6.1"
 dependencies = [
  "nm-app",
 ]

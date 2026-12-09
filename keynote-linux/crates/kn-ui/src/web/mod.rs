@@ -126,6 +126,15 @@ mod runtime {
         web_sys::UrlSearchParams::new_with_str(&query()).ok()?.get(key)
     }
 
+    /// `base` when it is a relative address or one on this page's own origin (a link can't
+    /// point the app's font and theme loading at another site).
+    fn same_origin(base: &str) -> Option<String> {
+        let loc = web_sys::window()?.location();
+        let here = loc.origin().ok()?;
+        let url = web_sys::Url::new_with_base(base.trim(), &loc.href().ok()?).ok()?;
+        (url.origin() == here).then(|| base.trim().trim_end_matches('/').to_string())
+    }
+
     /// Start the eframe WebRunner on `#<cfg.canvas_id>`.
     pub fn start<A: eframe::App + 'static>(cfg: WebConfig, make: impl FnOnce(&eframe::CreationContext<'_>) -> A + 'static) {
         eframe::WebLogger::init(log::LevelFilter::Info).ok();
@@ -146,11 +155,11 @@ mod runtime {
                 return;
             };
 
-            if let Some(base) = query_param("fonts").filter(|s| !s.trim().is_empty()) {
-                FONTS_BASE.with(|f| *f.borrow_mut() = base.trim_end_matches('/').to_string());
+            if let Some(base) = query_param("fonts").filter(|s| !s.trim().is_empty()).and_then(|b| same_origin(&b)) {
+                FONTS_BASE.with(|f| *f.borrow_mut() = base);
             }
-            if let Some(base) = query_param("themes").filter(|s| !s.trim().is_empty()) {
-                THEMES_BASE.with(|t| *t.borrow_mut() = base.trim_end_matches('/').to_string());
+            if let Some(base) = query_param("themes").filter(|s| !s.trim().is_empty()).and_then(|b| same_origin(&b)) {
+                THEMES_BASE.with(|t| *t.borrow_mut() = base);
             }
 
             let bridge = if query_param("host").as_deref() == Some("parent") {

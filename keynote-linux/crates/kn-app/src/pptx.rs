@@ -787,6 +787,7 @@ pub fn open(path: &std::path::Path, theme: kn_format::KeyFile) -> Result<Opened,
 }
 
 /// Open a .pptx from in-memory bytes.
+#[cfg(target_arch = "wasm32")]
 pub fn open_bytes(bytes: &[u8], theme: kn_format::KeyFile) -> Result<Opened, String> {
     open_pkg(read_zip_reader(std::io::Cursor::new(bytes))?, theme)
 }
@@ -1295,6 +1296,7 @@ pub fn open_document(p: &std::path::Path) -> Result<Document, kn_format::Error> 
 }
 
 /// Open a .pptx from in-memory bytes as a document (WebAssembly).
+#[cfg(target_arch = "wasm32")]
 pub fn open_document_bytes(name: &str, bytes: &[u8]) -> Result<Opened, kn_format::Error> {
     let theme = crate::themes::white()?;
     let mut o = open_bytes(bytes, theme).map_err(kn_format::Error::Invalid)?;

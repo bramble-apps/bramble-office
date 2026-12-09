@@ -2197,6 +2197,7 @@ dependencies = [
  "kn-format",
  "serde_json",
  "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -2222,6 +2223,7 @@ dependencies = [
  "epaint",
  "image",
  "jni 0.21.1",
+ "js-sys",
  "kn-format",
  "kn-model",
  "log",
@@ -2233,6 +2235,10 @@ dependencies = [
  "spellbook",
  "tiny-skia 0.12.0",
  "ureq",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
  "window-vibrancy",
  "winit",
  "wl-clipboard-rs",

@@ -340,6 +340,7 @@ pub fn dirty(app: &App, i: usize) -> bool {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 pub fn any_dirty(app: &App) -> bool {
     (0..app.tabs.len()).any(|i| dirty(app, i))
 }

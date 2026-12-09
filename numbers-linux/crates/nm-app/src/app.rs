@@ -3331,6 +3331,7 @@ pub fn read_file(p: &Path) -> ReadFile {
 }
 
 /// Reads a spreadsheet from in-memory bytes (WebAssembly).
+#[cfg(target_arch = "wasm32")]
 pub fn read_bytes(name: &str, bytes: &[u8]) -> ReadFile {
     let p = Path::new(name);
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();

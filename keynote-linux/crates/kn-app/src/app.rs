@@ -594,6 +594,7 @@ impl App {
 
     /// Open a presentation from in-memory bytes (WebAssembly file picker, drag-and-drop, or
     /// `?host=parent` iframe bridge).
+    #[cfg(target_arch = "wasm32")]
     pub fn open_bytes(&mut self, ctx: &egui::Context, name: String, bytes: Vec<u8>) {
         let path = PathBuf::from(&name);
         if crate::pptx::is_pptx(&path) {
@@ -656,6 +657,7 @@ impl App {
     }
 
     /// Insert or replace a picture from raw bytes (WebAssembly picker, drag-and-drop, clipboard paste).
+    #[cfg(target_arch = "wasm32")]
     pub fn insert_image_bytes(&mut self, name: String, bytes: Vec<u8>) {
         match self.replace_target.take() {
             Some(id) => {
@@ -678,6 +680,7 @@ impl App {
     }
 
     /// Whether any open tab has unsaved changes.
+    #[cfg(target_arch = "wasm32")]
     pub fn any_dirty(&self) -> bool {
         self.doc.as_ref().is_some_and(|d| d.dirty)
             || self.tabs.iter().flatten().any(|t| t.doc.as_ref().is_some_and(|d| d.dirty))
