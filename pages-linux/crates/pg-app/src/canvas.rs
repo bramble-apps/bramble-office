@@ -21,6 +21,12 @@ use crate::app::{App, Cursor, Owner, Sel};
 
 /// Strip height in page points.
 const STRIP: f32 = 96.0;
+
+thread_local! {
+    /// Page strips are drawn without their white base (the page's white is drawn under them),
+    /// so Readability's tints can go between the two.
+    static CLEAR_BASE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 /// Room above the first page and below the last (page points).
 const PAD: f32 = 12.0;
 
@@ -123,6 +129,9 @@ pub struct Canvas {
     pub open_fit_width: bool,
     pub fit: Fit,
     pub tiles: Tiles,
+    /// Slots behind each page's text (painted later with Readability's tints) and the tints.
+    pub under: Vec<(usize, egui::layers::ShapeIdx)>,
+    pub under_fills: Vec<(usize, egui::Shape)>,
     /// The text box / shape whose text the caret is in.
     pub editing: Option<ObjId>,
     pub obj: Option<ObjId>,
@@ -186,6 +195,8 @@ impl Default for Canvas {
             open_fit_width: false,
             fit: Fit::None,
             tiles: Tiles::default(),
+            under: Vec::new(),
+            under_fills: Vec::new(),
             editing: None,
             obj: None,
             objs: Vec::new(),
@@ -569,6 +580,7 @@ fn strip_key(app: &App, l: &Layout, pi: usize, s: i32, skip: &[ObjId]) -> u64 {
     let page = &l.pages[pi];
     let (y0, y1) = (s as f32 * STRIP, (s + 1) as f32 * STRIP);
     let mut h = std::collections::hash_map::DefaultHasher::new();
+    CLEAR_BASE.with(|c| c.get()).hash(&mut h);
     (l.setup.width.to_bits(), l.setup.height.to_bits()).hash(&mut h);
     format!("{:?}", page.background).hash(&mut h);
     for line in &page.lines {
@@ -884,6 +896,9 @@ fn paint_pages(app: &mut App, ui: &egui::Ui, painter: &egui::Painter, rect: Rect
         _ => Vec::new(),
     };
     let visible = Rect::from_min_size(app.canvas.scroll.to_pos2(), rect.size() / zoom);
+    app.canvas.under.clear();
+    // (Readability's tints go under the text: the strips are drawn without their white then)
+    CLEAR_BASE.with(|c| c.set(crate::spelling::readability_open(app)));
     for pi in 0..l.page_count() {
         let pr = page_rect(&app.canvas, &l, pi);
         if !pr.intersects(visible) {
@@ -893,6 +908,8 @@ fn paint_pages(app: &mut App, ui: &egui::Ui, painter: &egui::Painter, rect: Rect
         // a soft shadow all round the page (Pages'), which also parts the pages
         kn_ui::usertheme::page_edge(&painter, sr, egui::Shadow { offset: [0, 1], blur: 8, spread: 0, color: Color32::from_black_alpha(45) });
         painter.rect_filled(sr, 0.0, Color32::WHITE);
+        // (Readability's tints go here, under the text)
+        app.canvas.under.push((pi, painter.add(egui::Shape::Noop)));
         let page_h = l.page_setup(pi).height;
         let n_strips = (page_h / STRIP).ceil() as i32;
         for s in 0..n_strips {
@@ -1032,7 +1049,9 @@ fn strip_pixmap(renderer: &mut Renderer, pages: &pg_core::Pages, l: &Layout, pi:
     let mut pm = sk::Pixmap::new(w.max(1), h.max(1))?;
     let (y0, y1) = if whole_pixels { (row0 / scale, row1 / scale) } else { (s as f32 * STRIP, (s + 1) as f32 * STRIP) };
     let base = sk::Transform::from_scale(scale, scale).pre_translate(0.0, -y0);
-    let mut opts = pg_core::render::RenderOpts { invisibles, clip: Some((y0, y1)), ..Default::default() };
+    // (a plain white page with Readability's tints: the strip without its white, see CLEAR_BASE)
+    let clear = CLEAR_BASE.with(|c| c.get()) && l.pages[pi].background.is_none() && base_key.is_none();
+    let mut opts = pg_core::render::RenderOpts { invisibles, clip: Some((y0, y1)), skip_base: clear, ..Default::default() };
     // a page with wallpaper: its base drawn once at this scale, its rows copied into the strip
     if let Some(key) = base_key {
         let have = BASES.with(|c| c.borrow().iter().find(|(k, _)| *k == key).map(|(_, p)| p.clone()));
@@ -1123,8 +1142,9 @@ fn paint_overlay(app: &mut App, ui: &egui::Ui, painter: &egui::Painter) {
     }
     // misspellings (red dots) and grammar (green) and style (blue) in the body, visible lines only
     app.canvas.marks.clear();
+    app.canvas.under_fills.clear();
     let grammar_on = app.settings.grammar && cfg!(not(target_arch = "wasm32"));
-    if app.settings.spell_check || grammar_on {
+    if app.settings.spell_check || grammar_on || crate::spelling::readability_open(app) {
         let now = ui.input(|i| i.time);
         if app.canvas.edited.0 != app.version {
             app.canvas.edited = (app.version, now);
@@ -1197,6 +1217,13 @@ fn paint_overlay(app: &mut App, ui: &egui::Ui, painter: &egui::Painter) {
                     // (typing in it: only the spelling of the words already there)
                     let rects: Vec<_> = if typing { rects.into_iter().filter(|r| r.0.issue.is_none()).collect() } else { rects };
                     draw_marks(app, &l, painter, pi, caret, &rects, zoom);
+                }
+            }
+            // the tints, under each page's text
+            for (pi, idx) in app.canvas.under.clone() {
+                let shapes: Vec<egui::Shape> = app.canvas.under_fills.iter().filter(|f| f.0 == pi).map(|f| f.1.clone()).collect();
+                if !shapes.is_empty() {
+                    painter.set(idx, egui::Shape::Vec(shapes));
                 }
             }
             if app.canvas.spell_cache.len() > 4000 {
@@ -1440,19 +1467,20 @@ fn draw_marks(app: &mut App, l: &Layout, painter: &egui::Painter, pi: usize, car
             }
             let a = app.canvas.page_to_screen(l, *qi, r.min);
             let b = app.canvas.page_to_screen(l, *qi, r.max);
-            let col = m.color();
-            let alpha = match kind {
-                "Hard" => 0.36,
-                "VeryHard" => 0.27,
-                _ => 0.30,
-            };
-            painter.rect_filled(Rect::from_min_max(a, b), 1.5, col.gamma_multiply(alpha));
+            app.canvas.under_fills.push((pi, egui::Shape::rect_filled(Rect::from_min_max(a, b), 1.5, fill_of(kind))));
             app.canvas.marks.push((Rect::from_min_max(a, b), m.clone()));
         }
     }
+    // (on the Readability side, spelling and grammar problems are tinted green too: "writing issues")
+    let writing = crate::spelling::readability_open(app);
     for (m, qi, r) in rects {
         if m.issue.as_ref().is_some_and(|i| crate::readability::is_ours(i.kind)) {
             continue;
+        }
+        if writing && *qi == pi {
+            let a = app.canvas.page_to_screen(l, *qi, r.min);
+            let b = app.canvas.page_to_screen(l, *qi, r.max);
+            app.canvas.under_fills.push((pi, egui::Shape::rect_filled(Rect::from_min_max(a, b), 1.5, fill_of("Writing"))));
         }
         if *qi != pi || (m.issue.is_none() && caret.is_some_and(|c| c >= m.a && c <= m.b)) {
             continue;
@@ -1472,6 +1500,18 @@ fn draw_marks(app: &mut App, l: &Layout, painter: &egui::Painter, pi: usize, car
         }
         app.canvas.marks.push((Rect::from_min_max(top, pos2(x1, y + 2.0)), m.clone()));
     }
+}
+
+/// Readability's tint for a kind on the page: light pastels, painted under the text.
+fn fill_of(kind: &str) -> egui::Color32 {
+    let (r, g, b) = match kind {
+        "Hard" => (0xfa, 0xe0, 0x5a),
+        "VeryHard" => (0xf8, 0x9a, 0x9a),
+        "Simpler" => (0xc4, 0xb2, 0xfb),
+        "Writing" => (0x9a, 0xe6, 0xb0),
+        _ => (0x8c, 0xd2, 0xf5),
+    };
+    egui::Color32::from_rgb(r, g, b)
 }
 
 /// A body range's rect on screen (the first line of it), for a popover under it.

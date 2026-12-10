@@ -1114,7 +1114,8 @@ impl App {
     }
 
     pub fn toggle_inspector(&mut self, mode: InspMode) {
-        if self.inspector && self.insp_mode == mode {
+        // (Format's button closes it on its Grammar tab too)
+        if self.inspector && (self.insp_mode == mode || (mode == InspMode::Format && self.insp_mode == InspMode::Problems)) {
             self.inspector = false;
         } else {
             self.inspector = true;

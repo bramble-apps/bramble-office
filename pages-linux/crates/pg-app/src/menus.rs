@@ -462,7 +462,7 @@ fn checked(app: &App, name: &str) -> Option<bool> {
         "Spelling and Grammar > Show Readability" => crate::spelling::readability_open(app),
         "Spelling and Grammar > Check Grammar While Typing" => st.grammar,
         "Spelling and Grammar > Correct Spelling Automatically" => st.autocorrect,
-        "Inspector > Format" => app.inspector && app.insp_mode == InspMode::Format,
+        "Inspector > Format" => app.inspector && matches!(app.insp_mode, InspMode::Format | InspMode::Problems),
         "Inspector > Document Setup" => app.inspector && app.insp_mode == InspMode::Document,
         "Page Thumbnails" => app.sidebar == Sidebar::Thumbnails,
         "Table of Contents" => app.sidebar == Sidebar::Toc,

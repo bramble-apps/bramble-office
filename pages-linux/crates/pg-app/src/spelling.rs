@@ -597,8 +597,9 @@ fn chevron(ui: &egui::Ui, c: egui::Pos2, up: bool, col: egui::Color32) {
 /// a card for each problem; the open card says what's wrong, shows the words around it and
 /// offers its fixes, Ignore, and Ignore Rule or Add to Dictionary.
 pub fn pane(app: &mut App, ui: &mut egui::Ui) {
+    // (opened from the Grammar tab: the list, without moving the caret)
     if app.spelling.is_none() {
-        open(app);
+        app.spelling = Some(Spelling::default());
     }
     refresh(app);
     let Some(mut sp) = app.spelling.clone() else { return };
@@ -613,7 +614,7 @@ pub fn pane(app: &mut App, ui: &mut egui::Ui) {
     let border = kn_ui::usertheme::color("control-border", if light { theme::gray(0xd8) } else { theme::gray(0x48) });
     let card_bg = if light { egui::Color32::WHITE } else { theme::gray(0x2c) };
     let mut tab = app.problems_tab;
-    crate::objinsp::tabs(ui, &["Grammar", "Readability"], &mut tab);
+    crate::objinsp::seg_small(ui, &["Grammar", "Readability"], &mut tab);
     ui.add_space(6.0);
     if tab != app.problems_tab {
         app.problems_tab = tab;

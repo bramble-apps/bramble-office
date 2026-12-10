@@ -182,7 +182,7 @@ pub(crate) fn enabled(app: &App, id: &str) -> bool {
 
 pub(crate) fn pressed(app: &App, id: &str) -> bool {
     match id {
-        "Format" => app.inspector && app.insp_mode == InspMode::Format,
+        "Format" => app.inspector && matches!(app.insp_mode, InspMode::Format | InspMode::Problems),
         "Document" => app.inspector && app.insp_mode == InspMode::Document,
         "TrackChanges" => app.wb.as_ref().is_some_and(|w| w.tracking()),
         _ => false,

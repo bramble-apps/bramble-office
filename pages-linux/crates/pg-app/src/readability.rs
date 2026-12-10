@@ -548,7 +548,7 @@ fn regular(v: &str) -> [String; 4] {
     [v.to_string(), past, s, ing]
 }
 
-const BE: &[&str] = &["am", "is", "are", "was", "were", "be", "been", "being", "get", "gets", "got", "gotten", "getting", "isn't", "aren't", "wasn't", "weren't"];
+const BE: &[&str] = &["am", "is", "are", "was", "were", "been", "being", "get", "gets", "got", "gotten", "getting", "isn't", "aren't", "wasn't", "weren't"];
 
 /// Keeps the case of the flagged words' first letter on a replacement.
 fn cased(flagged: &str, fix: &str) -> String {
@@ -812,6 +812,8 @@ mod tests {
         assert!(k.contains(&("is eaten".into(), "Passive")));
         assert!(k.contains(&("has been sung".into(), "Passive")));
         assert!(k.contains(&("walked slowly".into(), "WeakVerb")));
+        // ("be" alone isn't counted: "will be opened", "may be shocked")
+        assert!(!kinds("You may even be shocked.").iter().any(|x| x.1 == "Passive"));
         let (_, c) = check("He walked slowly. They badly went.");
         assert_eq!(c.adverbs, 2);
     }
