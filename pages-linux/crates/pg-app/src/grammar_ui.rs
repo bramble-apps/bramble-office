@@ -148,6 +148,19 @@ pub fn card_frame() -> egui::Frame {
         .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(90) })
 }
 
+/// An ⓘ: its text on hover, and a click shows it (or hides it) under the title, `open` kept by
+/// the caller. Drawn here at one size, brighter on hover.
+pub fn info_button(ui: &mut egui::Ui, tip: &str, open: &mut bool) {
+    let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::click());
+    let c = if *open || resp.hovered() { theme::TEXT() } else { theme::TEXT_DIM() };
+    theme::centered(ui.painter(), r.center(), "ⓘ", egui::FontId::proportional(13.0), c);
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let resp = if *open { resp } else { resp.on_hover_text(tip) };
+    if resp.clicked() {
+        *open = !*open;
+    }
+}
+
 /// A plain button with an outline, drawn here (one size; hover only lightens it).
 pub fn outline_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let font = egui::FontId::proportional(13.5);
@@ -211,6 +224,23 @@ pub fn card_content(pop: &Pop) -> (&'static str, String, String, Vec<(String, St
     }
 }
 
+/// What a Readability kind is (the card's ⓘ).
+fn info_of(kind: &str) -> &'static str {
+    match kind {
+        "VeryHard" => "Very hard to read: a sentence of 14 words or more at reading grade 14 or higher. Readers lose the thread; split it or cut what isn’t needed.",
+        "Hard" => "Hard to read: a sentence of 14 words or more at reading grade 10 to 13. Shorten it or split it.",
+        "Adverb" => "Adverbs (words ending in -ly) often prop up a weak verb. Aim for one per three paragraphs or fewer. Hidden at first: the eye in the Weakeners card shows them.",
+        "Passive" => "Passive voice hides who does the action (“was thrown”). Aim for one per five sentences or fewer.",
+        "Qualifier" => "Qualifiers (“I think”, “maybe”, “just”) hedge what you say and weaken it.",
+        "Intensifier" => "Intensifiers (“very”, “really”, “extremely”) add stress but little meaning.",
+        "WeakVerb" => "A plain verb with an adverb (“ran quickly”), where one precise verb (“sprinted”) says it better.",
+        "Filler" => "Fillers (“basically”, “of course”) add words without adding meaning.",
+        "HiddenAction" => "Hidden actions turn a verb into a noun (“made a decision” for “decided”).",
+        "Negative" => "Negative or indirect phrases (“did not remember” for “forgot”) make the reader work harder.",
+        _ => "A plainer word or phrase says the same (from the US government’s plain-language word list).",
+    }
+}
+
 /// The card of a clicked mark: above the words with a point at them (below near the top), its
 /// title, an ⓘ and a close button, what's wrong, its fixes, then Ignore and the rule's switch.
 pub fn popover(app: &mut App, ctx: &egui::Context) {
@@ -241,6 +271,9 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
     let seen = edge_y > top && edge_y < view.max.y - 4.0 && anchor.max.x > view.min.x && anchor.min.x < view.max.x;
     let alpha = ctx.animate_bool_with_time(egui::Id::unique("grammar-card-fade"), seen, 0.15);
     let area = egui::Area::new(egui::Id::unique("grammar-card")).order(egui::Order::Foreground).fixed_pos(pos).interactable(alpha > 0.5);
+    let info_tip = if ours { info_of(kind).to_string() } else { format!("“{title}”: a rule of Harper, the grammar checker. Settings > Grammar lists them all.") };
+    let info_key = egui::Id::unique(("grammar-card-info", pop.a, pop.b));
+    let mut info_open: bool = ctx.data(|d| d.get_temp(info_key)).unwrap_or(false);
     let resp = area.show(ctx, |ui| {
         ui.multiply_opacity(alpha);
         card_frame().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
@@ -249,8 +282,7 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
             ui.horizontal(|ui| {
                 dot(ui, col);
                 ui.label(RichText::new(if ours { title.clone() } else { grammar::kind_name(kind) }).size(16.0).strong());
-                let tip = if ours { crate::readability::advice(kind).to_string() } else { format!("{title} (Harper)") };
-                ui.label(RichText::new("ⓘ").size(13.0).color(theme::TEXT_DIM())).on_hover_text(tip);
+                info_button(ui, &info_tip, &mut info_open);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let (r, x) = ui.allocate_exact_size(vec2(26.0, 24.0), egui::Sense::click());
                     let c = if x.hovered() { theme::TEXT() } else { theme::TEXT_DIM() };
@@ -264,6 +296,12 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
                     }
                 });
             });
+            if info_open {
+                egui::Frame::new().fill(ui.visuals().extreme_bg_color).corner_radius(6).inner_margin(8).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new(&info_tip).size(12.5).color(theme::TEXT_DIM()));
+                });
+            }
             ui.label(RichText::new(&message).size(14.0).color(if ours { theme::TEXT_DIM() } else { theme::TEXT() }));
             if fixes.is_empty() && !ours {
                 ui.label(RichText::new(if pop.issue.is_some() { "No suggestions" } else { "No Guesses Found" }).color(theme::TEXT_DIM()));
@@ -311,6 +349,7 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
             });
         });
     });
+    ctx.data_mut(|d| d.insert_temp(info_key, info_open));
     // the point at the words (at the first or last line's middle)
     let card = resp.response.rect;
     ctx.data_mut(|d| d.insert_temp(h_key, card.height()));
