@@ -1,4 +1,4 @@
-//! Edit > Spelling and Grammar: Check Document Now and the Spelling and Grammar window. Every
+//! Edit > Spelling and Grammar: the Problems pane (Grammar and Readability sides). Every
 //! issue in the body, in order: misspelled words (kn-ui's spell checker, shared with Keydeck)
 //! and, with Check Grammar While Typing on, Harper's grammar and style issues (grammar.rs).
 //! Previous / Next walk them, selecting each in the text; Change applies a suggestion,
@@ -43,8 +43,13 @@ pub struct Spelling {
     pub done: bool,
     pub list: Vec<Found>,
     pub cur: usize,
-    /// What the list was made from: (text version, grammar answers, learned words, settings).
-    made: (u64, u64, u64, bool),
+    /// What the list was made from: (text version, grammar answers, learned words, settings,
+    /// readability side and its hidden kinds).
+    made: (u64, u64, u64, bool, bool, String),
+    /// The Readability side's counts (None on the Grammar side).
+    pub report: Option<crate::readability::Report>,
+    /// Spelling and grammar problems (the Readability side's "writing issues").
+    pub writing: usize,
     /// Paragraphs Harper is still reading.
     pub pending: usize,
 }
@@ -59,6 +64,65 @@ pub fn open(app: &mut App) {
     app.spelling = Some(Spelling::default());
     refresh(app);
     find_next(app);
+}
+
+/// Is the pane on its Readability side (the page shows its highlights then)?
+pub fn readability_open(app: &App) -> bool {
+    pane_open(app) && app.problems_tab == 1
+}
+
+/// The kinds whose marks are hidden (the pane's eyes).
+pub fn hidden(app: &App) -> Vec<String> {
+    app.settings.readability_hidden.split(',').filter(|k| !k.is_empty()).map(str::to_string).collect()
+}
+
+/// An eye: shows or hides a kind's marks.
+pub fn toggle_kind(app: &mut App, kind: &str, show: bool) {
+    let mut h = hidden(app);
+    h.retain(|k| k != kind);
+    if !show {
+        h.push(kind.to_string());
+    }
+    app.settings.readability_hidden = h.join(",");
+    app.settings.save();
+    force(app);
+}
+
+/// A paragraph's readability marks that are shown (not hidden or ignored).
+pub fn readability_marks(app: &App, para: &str) -> Vec<crate::grammar::Issue> {
+    let h = hidden(app);
+    crate::readability::check(para).0.into_iter().filter(|i| !h.iter().any(|k| k == i.kind) && !crate::grammar::is_ignored(para, i)).collect()
+}
+
+/// Every readability mark of the body, in order, and the body's report.
+fn collect_readability(app: &App) -> (Vec<Found>, crate::readability::Report) {
+    let mut report = crate::readability::Report::default();
+    let Some(st) = app.wb.as_ref().and_then(|w| w.body_storage()) else { return (Vec::new(), report) };
+    let text = app.doc().map(|d| d.storage_text(st)).unwrap_or_default();
+    let h = hidden(app);
+    let mut out = Vec::new();
+    let mut start = 0;
+    let ends = text.char_indices().filter(|(_, c)| pg_core::body::is_para_end(*c)).map(|(i, _)| i).chain(std::iter::once(text.len()));
+    for end in ends {
+        let para = &text[start..end];
+        let (issues, c) = crate::readability::check(para);
+        report.add(&issues, c);
+        for i in issues.iter().filter(|i| !h.iter().any(|k| k == i.kind) && !crate::grammar::is_ignored(para, i)) {
+            let word = para[i.start..i.end].to_string();
+            let (a, b) = (start + i.start, start + i.end);
+            let fixes = i
+                .fixes
+                .iter()
+                .map(|f| {
+                    let (x, y, t) = f.edit(a, b);
+                    (f.label(&word), x, y, t)
+                })
+                .collect();
+            out.push(Found { a, b, word, kind: i.kind, before: before(para, i.start), after: after(para, i.end), title: crate::readability::title(i.kind).into(), message: i.message.clone(), fixes, rule: Some((i.rule.clone(), i.ignore_key(para))) });
+        }
+        start = end + text[end..].chars().next().map(|c| c.len_utf8()).unwrap_or(0);
+    }
+    (out, report)
 }
 
 /// Every issue of the body, in order (paragraphs Harper hasn't read yet are queued).
@@ -148,11 +212,18 @@ fn after(para: &str, b: usize) -> String {
 
 /// Makes the list again when the text, Harper's answers or the learned words changed.
 fn refresh(app: &mut App) {
-    let made = (app.version, crate::grammar::generation(), kn_ui::spell::words_version(), app.settings.grammar);
+    let made = (app.version, crate::grammar::generation(), kn_ui::spell::words_version(), app.settings.grammar, readability_open(app), app.settings.readability_hidden.clone());
     if app.spelling.as_ref().is_none_or(|s| s.made == made) {
         return;
     }
-    let (list, pending) = collect(app);
+    let (grammar, pending) = collect(app);
+    let writing = grammar.len();
+    let (list, report) = if made.4 {
+        let (l, r) = collect_readability(app);
+        (l, Some(r))
+    } else {
+        (grammar, None)
+    };
     let Some(sp) = app.spelling.as_mut() else { return };
     // (stay on the issue at or after the current one)
     let from = sp.at.map(|(a, _)| a).unwrap_or(0);
@@ -160,6 +231,8 @@ fn refresh(app: &mut App) {
     sp.list = list;
     sp.pending = pending;
     sp.made = made;
+    sp.report = report;
+    sp.writing = writing;
     describe(sp);
 }
 
@@ -278,7 +351,10 @@ pub fn learn(app: &mut App) {
 pub fn ignore_rule(app: &mut App) {
     let Some(f) = app.spelling.as_ref().and_then(|s| s.list.get(s.cur).cloned()) else { return };
     if let Some((rule, _)) = &f.rule {
-        crate::grammar_ui::set_rule(&mut app.settings, rule, false);
+        match rule.strip_prefix("readability:") {
+            Some(kind) => toggle_kind(app, kind, false),
+            None => crate::grammar_ui::set_rule(&mut app.settings, rule, false),
+        }
     }
     force(app);
     find_next(app);
@@ -298,15 +374,19 @@ pub fn pane_open(app: &App) -> bool {
 
 /// Edit > Spelling and Grammar > Show Spelling and Grammar: the Problems pane opens (or closes)
 /// in the inspector's place. The phone front end keeps its dialog (dlgapi.rs).
-pub fn show(app: &mut App) {
+pub fn show(app: &mut App, tab: usize) {
     if app.flutter {
         open(app);
-    } else if pane_open(app) {
+    } else if pane_open(app) && app.problems_tab == tab {
         app.inspector = false;
         app.spelling = None;
     } else {
-        app.toggle_inspector(crate::app::InspMode::Problems);
+        app.problems_tab = tab;
+        if !pane_open(app) {
+            app.toggle_inspector(crate::app::InspMode::Problems);
+        }
         open(app);
+        force(app);
     }
 }
 
@@ -332,11 +412,179 @@ pub fn focus(app: &mut App, a: usize) -> bool {
     }
     refresh(app);
     let Some(sp) = app.spelling.as_mut() else { return false };
-    let Some(i) = sp.list.iter().position(|f| f.a <= a && a <= f.b.max(f.a + 1)) else { return false };
+    // (the smallest mark there: a word before the sentence around it)
+    let Some(i) = sp.list.iter().enumerate().filter(|(_, f)| f.a <= a && a <= f.b.max(f.a + 1)).min_by_key(|(_, f)| f.b - f.a).map(|(i, _)| i) else { return false };
     sp.cur = i;
     sp.pick = 0;
     describe(sp);
     true
+}
+
+/// A disclosure that starts closed.
+fn closed_disclosure(ui: &mut egui::Ui, id: &str, title: &str) -> bool {
+    let key = ui.scope_id().with(("disclosure", id));
+    if ui.data(|d| d.get_temp::<bool>(key)).is_none() {
+        ui.data_mut(|d| d.insert_temp(key, false));
+    }
+    theme::disclosure(ui, id, title, None)
+}
+
+/// A count in a pill of the kind's colour.
+fn count_pill(ui: &mut egui::Ui, n: usize, c: egui::Color32) {
+    // (one size for every card: 24 × 20, wider only for three digits)
+    let font = egui::FontId::new(12.5, egui::FontFamily::Name("bold".into()));
+    let text = n.to_string();
+    let tw = ui.painter().layout_no_wrap(text.clone(), font.clone(), egui::Color32::WHITE).size().x;
+    let (r, _) = ui.allocate_exact_size(egui::vec2((tw + 12.0).max(24.0), 20.0), egui::Sense::hover());
+    ui.painter().rect_filled(r, 5.0, c);
+    theme::centered(ui.painter(), r.center(), text, font, egui::Color32::WHITE);
+    ui.add_space(4.0);
+}
+
+/// An eye: open (shown) or shut (hidden). True when clicked.
+fn eye(ui: &mut egui::Ui, shown: bool, what: &str) -> bool {
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(20.0, 16.0), egui::Sense::click());
+    let col = if resp.hovered() { theme::TEXT() } else { theme::TEXT_DIM() };
+    let c = r.center();
+    let p = ui.painter();
+    let pts: Vec<egui::Pos2> = (0..=16).map(|i| {
+        let t = i as f32 / 16.0 * std::f32::consts::PI;
+        c + egui::vec2(-7.0 * t.cos(), -4.2 * t.sin())
+    }).chain((0..=16).map(|i| {
+        let t = i as f32 / 16.0 * std::f32::consts::PI;
+        c + egui::vec2(7.0 * t.cos(), 4.2 * t.sin())
+    })).collect();
+    p.add(egui::Shape::closed_line(pts, egui::Stroke::new(1.3, col)));
+    p.circle_filled(c, 1.9, col);
+    if !shown {
+        p.line_segment([c + egui::vec2(-6.5, 5.0), c + egui::vec2(6.5, -5.0)], egui::Stroke::new(1.4, col));
+    }
+    resp.on_hover_text(if shown { format!("Hide {what} highlights") } else { format!("Show {what} highlights") }).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// The Readability side's top: the grade, the counts, and a card per kind of mark (an eye on
+/// each). Returns "Grammar" when its writing-issues card is clicked.
+fn readability_header(app: &mut App, ui: &mut egui::Ui, r: &crate::readability::Report, writing: usize, border: egui::Color32) -> Option<&'static str> {
+    use crate::readability as rd;
+    let mut out = None;
+    let g = r.grade();
+    let verdict = rd::verdict(g, r.counts.words);
+    let gc = match verdict {
+        "Good" => egui::Color32::from_rgb(0x3f, 0xa3, 0x4d),
+        "OK" => egui::Color32::from_rgb(0xd9, 0x8a, 0x06),
+        _ => egui::Color32::from_rgb(0xe0, 0x3e, 0x3e),
+    };
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Readability").size(17.0).strong());
+        ui.label(RichText::new("ⓘ").size(13.0).color(theme::TEXT_DIM())).on_hover_text(format!(
+            "The reading grade (Automated Readability Index) of the text: lower is easier. Aim for grade {} or lower, an average adult reader.",
+            rd::TARGET
+        ));
+    });
+    ui.label(RichText::new(rd::grade_text(g)).size(22.0).color(gc));
+    ui.label(RichText::new(if verdict == "Good" { "Good.".to_string() } else { format!("{verdict}. Aim for {}.", rd::TARGET) }).size(14.0).color(theme::TEXT_DIM()));
+    ui.add_space(4.0);
+    ui.separator();
+    ui.label(RichText::new(format!("Words: {}", r.counts.words)).size(14.0));
+    if closed_disclosure(ui, "readability-stats", "More stats") {
+        kn_ui::settings_grid(ui, "readability-stats-grid", [12.0, 3.0], |ui| {
+            let c = &r.counts;
+            for (k, v) in [("Letters", c.letters.to_string()), ("Characters", c.chars.to_string()), ("Words", c.words.to_string()), ("Sentences", c.sentences.to_string()), ("Paragraphs", c.paragraphs.to_string()), ("Reading time", r.reading_time())] {
+                ui.label(RichText::new(k).color(theme::TEXT_DIM()));
+                ui.label(v);
+                ui.end_row();
+            }
+        });
+    }
+    ui.separator();
+    ui.add_space(2.0);
+    let hidden = hidden(app);
+    let light = theme::is_light();
+    let card = |ui: &mut egui::Ui, kind: &str, body: &mut dyn FnMut(&mut egui::Ui)| {
+        let c = crate::grammar::kind_color(kind);
+        egui::Frame::new()
+            .fill(c.gamma_multiply(if light { 0.13 } else { 0.22 }))
+            .stroke(egui::Stroke::new(1.0, c.gamma_multiply(0.55)))
+            .corner_radius(10)
+            .inner_margin(egui::Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                body(ui)
+            });
+        ui.add_space(4.0);
+    };
+    let mut toggle: Option<(String, bool)> = None;
+    // sentences
+    for kind in ["VeryHard", "Hard"] {
+        let n = r.n(kind);
+        let shown = !hidden.iter().any(|h| h == kind);
+        card(ui, kind, &mut |ui| {
+            ui.horizontal_top(|ui| {
+                count_pill(ui, n, crate::grammar::kind_color(kind));
+                let w = ui.available_width() - 26.0;
+                ui.allocate_ui_with_layout(egui::vec2(w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| { ui.set_width(w); ui.add(egui::Label::new(RichText::new(rd::sentence_line(kind, n, r.counts.sentences)).size(13.5)).wrap()) });
+                if eye(ui, shown, rd::title(kind)) {
+                    toggle = Some((kind.into(), !shown));
+                }
+            });
+        });
+    }
+    // writing issues (Harper and the spell checker): a click goes to the Grammar side
+    let green = egui::Color32::from_rgb(0x3f, 0xa3, 0x4d);
+    let resp = egui::Frame::new().fill(green.gamma_multiply(if light { 0.13 } else { 0.22 })).stroke(egui::Stroke::new(1.0, green.gamma_multiply(0.55))).corner_radius(10).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_top(|ui| {
+            count_pill(ui, writing, green);
+            ui.label(RichText::new(if writing == 0 { "writing issues. Nice work.".to_string() } else if writing == 1 { "writing issue.".into() } else { "writing issues.".into() }).size(13.5));
+        });
+    });
+    if ui.interact(resp.response.rect, egui::Id::unique("readability-writing"), egui::Sense::click()).on_hover_text("Show them (Grammar)").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        out = Some("Grammar");
+    }
+    ui.add_space(4.0);
+    // weakeners: a total, and a line each
+    let total: usize = rd::WEAKENERS.iter().map(|k| r.by_kind[rd::KINDS.iter().position(|x| x.0 == *k).unwrap_or(0)]).sum();
+    let n_hidden = rd::WEAKENERS.iter().filter(|k| hidden.iter().any(|h| h == *k)).count();
+    card(ui, "Adverb", &mut |ui| {
+        ui.horizontal_top(|ui| {
+            count_pill(ui, total, crate::grammar::kind_color("Adverb"));
+            ui.label(RichText::new(if total == 1 { "weakener." } else { "weakeners." }).size(13.5));
+        });
+        let label = if n_hidden > 0 { format!("Details ({n_hidden} hidden)") } else { "Details".to_string() };
+        if closed_disclosure(ui, "readability-weakeners", &label) {
+            for k in rd::WEAKENERS {
+                let shown = !hidden.iter().any(|h| h == k);
+                ui.horizontal_top(|ui| {
+                    count_pill(ui, r.n(k), crate::grammar::kind_color(k).gamma_multiply(if shown { 1.0 } else { 0.5 }));
+                    let w = ui.available_width() - 26.0;
+                    ui.allocate_ui_with_layout(egui::vec2(w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| { ui.set_width(w); ui.add(egui::Label::new(RichText::new(rd::kind_line(r, k)).size(13.0)).wrap()) });
+                    if eye(ui, shown, rd::title(k)) {
+                        toggle = Some((k.into(), !shown));
+                    }
+                });
+            }
+        }
+    });
+    // plainer words
+    let n = r.n("Simpler");
+    let shown = !hidden.iter().any(|h| h == "Simpler");
+    card(ui, "Simpler", &mut |ui| {
+        ui.horizontal_top(|ui| {
+            count_pill(ui, n, crate::grammar::kind_color("Simpler"));
+            let w = ui.available_width() - 26.0;
+            ui.allocate_ui_with_layout(egui::vec2(w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| { ui.set_width(w); ui.add(egui::Label::new(RichText::new(rd::kind_line(r, "Simpler")).size(13.5)).wrap()) });
+            if eye(ui, shown, "simpler alternative") {
+                toggle = Some(("Simpler".into(), !shown));
+            }
+        });
+    });
+    ui.add_space(2.0);
+    if let Some((k, show)) = toggle {
+        toggle_kind(app, &k, show);
+        return Some("toggle");
+    }
+    let _ = border;
+    out
 }
 
 fn chevron(ui: &egui::Ui, c: egui::Pos2, up: bool, col: egui::Color32) {
@@ -364,8 +612,29 @@ pub fn pane(app: &mut App, ui: &mut egui::Ui) {
     let light = theme::is_light();
     let border = kn_ui::usertheme::color("control-border", if light { theme::gray(0xd8) } else { theme::gray(0x48) });
     let card_bg = if light { egui::Color32::WHITE } else { theme::gray(0x2c) };
+    let mut tab = app.problems_tab;
+    crate::objinsp::tabs(ui, &["Grammar", "Readability"], &mut tab);
+    ui.add_space(6.0);
+    if tab != app.problems_tab {
+        app.problems_tab = tab;
+        app.spelling = Some(sp);
+        force(app);
+        return;
+    }
+    let readability = sp.report.clone().filter(|_| tab == 1);
+    if let Some(r) = &readability {
+        if let Some(k) = readability_header(app, ui, r, sp.writing, border) {
+            match k {
+                "Grammar" => app.problems_tab = 0,
+                _ => {}
+            }
+            app.spelling = Some(sp);
+            force(app);
+            return;
+        }
+    }
     // the title and the count
-    ui.horizontal(|ui| {
+    if readability.is_none() { ui.horizontal(|ui| {
         ui.label(RichText::new("Problems").size(17.0).strong());
         let n = sp.list.len();
         egui::Frame::new().fill(if n == 0 { theme::gray(0x8e) } else { crate::grammar::kind_color("Repetition") }).corner_radius(9).inner_margin(egui::Margin::symmetric(7, 1)).show(ui, |ui| {
@@ -374,11 +643,11 @@ pub fn pane(app: &mut App, ui: &mut egui::Ui) {
         if sp.pending > 0 {
             ui.spinner();
         }
-    });
+    }); }
     ui.add_space(4.0);
-    // the kinds found, two to a row
+    // the kinds found, two to a row (the Grammar side)
     let mut kinds: Vec<(&'static str, usize)> = Vec::new();
-    for f in &sp.list {
+    for f in sp.list.iter().filter(|_| readability.is_none()) {
         match kinds.iter_mut().find(|k| k.0 == f.kind) {
             Some(k) => k.1 += 1,
             None => kinds.push((f.kind, 1)),
@@ -469,7 +738,7 @@ pub fn pane(app: &mut App, ui: &mut egui::Ui) {
                             act = Some("change");
                         }
                     }
-                    if labels.is_empty() {
+                    if labels.is_empty() && !f.rule.as_ref().is_some_and(|r| r.0.starts_with("readability:")) {
                         ui.label(RichText::new(if f.rule.is_some() { "No suggestions" } else { "No guesses found" }).color(theme::TEXT_DIM()));
                     }
                     if ui.add(egui::Button::new(RichText::new("Ignore").color(theme::TEXT_DIM())).frame(false)).clicked() {
@@ -478,7 +747,11 @@ pub fn pane(app: &mut App, ui: &mut egui::Ui) {
                 });
                 ui.horizontal(|ui| {
                     let link = |ui: &mut egui::Ui, t: &str| ui.add(egui::Button::new(RichText::new(t).size(12.0).color(theme::ACCENT())).frame(false));
-                    if f.rule.is_some() {
+                    if f.rule.as_ref().is_some_and(|r| r.0.starts_with("readability:")) {
+                        if link(ui, "Hide These Highlights").on_hover_text(format!("Hide every “{}” highlight (the eye in its card shows them again)", f.title)).clicked() {
+                            act = Some("rule");
+                        }
+                    } else if f.rule.is_some() {
                         if link(ui, "Ignore Rule").on_hover_text(format!("Turn off “{}” (Settings > Grammar)", f.title)).clicked() {
                             act = Some("rule");
                         }

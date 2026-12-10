@@ -126,6 +126,7 @@
   Spelling and Grammar
     Show Spelling and Grammar   [⌘:]
     Check Document Now   [⌘;]
+    Show Readability
     ---
     Check Spelling While Typing
     Check Grammar With Spelling

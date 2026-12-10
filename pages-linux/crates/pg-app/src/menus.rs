@@ -240,7 +240,7 @@ const IMPLEMENTED: &[&str] = &[
     "Undo", "Redo", "Cut", "Copy", "Paste", "Paste and Match Style", "Paste and Preserve Style", "Delete", "Clear All", "Duplicate Selection", "Select All", "Deselect All",
     "Track Changes", "Accept Change", "Reject Change", "Remove Highlights and Comments",
     "Find > Find…", "Find > Find Next", "Find > Find Previous", "Find > Hide Find Panel", "Find > Use Selection for Find", "Find > Use Selection for Replace", "Find > Jump to Selection",
-    "Spelling and Grammar > Show Spelling and Grammar", "Spelling and Grammar > Check Document Now", "Spelling and Grammar > Check Spelling While Typing",
+    "Spelling and Grammar > Show Spelling and Grammar", "Spelling and Grammar > Check Document Now", "Spelling and Grammar > Show Readability", "Spelling and Grammar > Check Spelling While Typing",
     "Spelling and Grammar > Check Grammar While Typing", "Spelling and Grammar > Correct Spelling Automatically",
     "Substitutions > Smart Quotes", "Substitutions > Smart Dashes", "Substitutions > Text Replacement",
     "Transformations > Make Upper Case", "Transformations > Make Lower Case", "Transformations > Capitalize",
@@ -459,6 +459,7 @@ fn checked(app: &App, name: &str) -> Option<bool> {
         "Substitutions > Smart Dashes" => st.smart_dashes,
         "Substitutions > Text Replacement" => st.text_replacement,
         "Spelling and Grammar > Check Spelling While Typing" => st.spell_check,
+        "Spelling and Grammar > Show Readability" => crate::spelling::readability_open(app),
         "Spelling and Grammar > Check Grammar While Typing" => st.grammar,
         "Spelling and Grammar > Correct Spelling Automatically" => st.autocorrect,
         "Inspector > Format" => app.inspector && app.insp_mode == InspMode::Format,
@@ -1275,7 +1276,8 @@ pub fn run(app: &mut App, ctx: &egui::Context, name: &str) {
             }
         }
         "Find > Jump to Selection" => app.canvas.follow_caret = true,
-        "Spelling and Grammar > Show Spelling and Grammar" => crate::spelling::show(app),
+        "Spelling and Grammar > Show Spelling and Grammar" => crate::spelling::show(app, 0),
+        "Spelling and Grammar > Show Readability" => crate::spelling::show(app, 1),
         "Spelling and Grammar > Check Document Now" => crate::spelling::check_now(app),
         "Spelling and Grammar > Check Spelling While Typing" => {
             app.settings.spell_check = !app.settings.spell_check;

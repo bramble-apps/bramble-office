@@ -26,6 +26,7 @@ mod find;
 mod fonts;
 mod grammar;
 mod grammar_ui;
+mod readability;
 mod hfnumber;
 mod imageadj;
 mod listcap;

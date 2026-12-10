@@ -181,6 +181,8 @@ pub struct App {
     pub insp_mode: InspMode,
     /// Run by the Flutter front end (ffi.rs): its own dialogs, no egui panes.
     pub flutter: bool,
+    /// The Problems pane's side: 0 Grammar, 1 Readability.
+    pub problems_tab: usize,
     pub insp_tab: InspTab,
     /// Text inspector: 0 Style, 1 Layout, 2 More. Document inspector: 0 Document, 1 Section, 2 Bookmarks.
     pub text_tab: usize,
@@ -323,6 +325,7 @@ impl App {
             inspector: true,
             insp_mode: InspMode::Format,
             flutter: false,
+            problems_tab: 0,
             insp_tab: InspTab::Text,
             text_tab: 0,
             doc_tab: 0,

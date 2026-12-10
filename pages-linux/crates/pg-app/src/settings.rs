@@ -47,6 +47,8 @@ pub struct Settings {
     pub grammar_dialect: u8,
     /// Harper rules switched away from its defaults ("Rule=0,Other=1").
     pub grammar_rules: String,
+    /// Readability kinds whose marks are hidden (the pane's eyes): "Adverb,Filler".
+    pub readability_hidden: String,
     pub autocorrect: bool,
     /// Settings > General > For New Documents: show the template chooser.
     pub show_chooser: bool,
@@ -101,6 +103,7 @@ impl Default for Settings {
             grammar: true,
             grammar_dialect: 0,
             grammar_rules: String::new(),
+            readability_hidden: "Adverb".into(),
             autocorrect: false,
             show_chooser: true,
             default_font: String::new(),
@@ -194,6 +197,7 @@ impl Settings {
                 "grammar_typing" => s.grammar = on,
                 "grammar_dialect" => s.grammar_dialect = v.parse().unwrap_or(0).min(5),
                 "grammar_rules" => s.grammar_rules = v.to_string(),
+                "readability_hidden" => s.readability_hidden = v.to_string(),
                 "autocorrect" => s.autocorrect = on,
                 "toolbar_items" => s.toolbar_items = v.to_string(),
                 "show_chooser" => s.show_chooser = on,
@@ -227,8 +231,8 @@ impl Settings {
     /// The settings file's text.
     pub fn to_text(&self) -> String {
         format!(
-            "show_size_while_moving={}\nautocomplete_cells={}\nformula_suggestions={}\nauthor={}\ndefault_zoom={}\nruler_units={}\nguides_center={}\nguides_edges={}\nguides_spacing={}\nguides_sizing={}\nsmart_quotes={}\nsmart_dashes={}\ncapitalize={}\nauthor_color={}\nsaved_colors={}\ntext_replacement={}\nspell_check={}\ngrammar_typing={}\ngrammar_dialect={}\ngrammar_rules={}\nautocorrect={}\ntoolbar_items={}\ntoolbar_mode={}\nshow_chooser={}\ndefault_font={}\ndefault_font_size={}\ndetect_lists={}\nui_scale={}\nui_layout={}\n",
-            self.show_size_while_moving, self.autocomplete_cells, self.formula_suggestions, self.author, fit_key(self.default_fit).map(str::to_string).unwrap_or_else(|| self.default_zoom.to_string()), self.ruler_units, self.guides_center, self.guides_edges, self.guides_spacing, self.guides_sizing, self.smart_quotes, self.smart_dashes, self.capitalize, self.author_color, self.saved_colors, self.text_replacement, self.spell_check, self.grammar, self.grammar_dialect, self.grammar_rules, self.autocorrect, self.toolbar_items, self.toolbar_mode, self.show_chooser, self.default_font, self.default_font_size, self.detect_lists, self.ui_scale, self.ui_layout
+            "show_size_while_moving={}\nautocomplete_cells={}\nformula_suggestions={}\nauthor={}\ndefault_zoom={}\nruler_units={}\nguides_center={}\nguides_edges={}\nguides_spacing={}\nguides_sizing={}\nsmart_quotes={}\nsmart_dashes={}\ncapitalize={}\nauthor_color={}\nsaved_colors={}\ntext_replacement={}\nspell_check={}\ngrammar_typing={}\ngrammar_dialect={}\ngrammar_rules={}\nreadability_hidden={}\nautocorrect={}\ntoolbar_items={}\ntoolbar_mode={}\nshow_chooser={}\ndefault_font={}\ndefault_font_size={}\ndetect_lists={}\nui_scale={}\nui_layout={}\n",
+            self.show_size_while_moving, self.autocomplete_cells, self.formula_suggestions, self.author, fit_key(self.default_fit).map(str::to_string).unwrap_or_else(|| self.default_zoom.to_string()), self.ruler_units, self.guides_center, self.guides_edges, self.guides_spacing, self.guides_sizing, self.smart_quotes, self.smart_dashes, self.capitalize, self.author_color, self.saved_colors, self.text_replacement, self.spell_check, self.grammar, self.grammar_dialect, self.grammar_rules, self.readability_hidden, self.autocorrect, self.toolbar_items, self.toolbar_mode, self.show_chooser, self.default_font, self.default_font_size, self.detect_lists, self.ui_scale, self.ui_layout
         )
     }
 }

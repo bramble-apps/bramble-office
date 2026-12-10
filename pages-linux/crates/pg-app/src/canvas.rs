@@ -1134,7 +1134,8 @@ fn paint_overlay(app: &mut App, ui: &egui::Ui, painter: &egui::Painter) {
         if !settled {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(GRAMMAR_PAUSE - (now - app.canvas.edited.1) + 0.02));
         }
-        let rkey = (app.layout_for.0, app.layout_for.1, if grammar_on { crate::grammar::generation() } else { 0 });
+        let read_on = crate::spelling::readability_open(app);
+        let rkey = (app.layout_for.0, app.layout_for.1, if grammar_on { crate::grammar::generation() } else { 0 } ^ if read_on { 0x5eed ^ app.settings.readability_hidden.bytes().fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64)) ^ crate::grammar::ignored_count() << 20 } else { 0 });
         if app.canvas.spell_rects.0 != rkey {
             app.canvas.spell_rects = (rkey, HashMap::new());
         }
@@ -1175,6 +1176,12 @@ fn paint_overlay(app: &mut App, ui: &egui::Ui, painter: &egui::Painter) {
                                     continue;
                                 }
                                 marks.push(Mark { a: p.start + i.start, b: p.start + i.end, para: line.para, issue: Some(i.clone()) });
+                            }
+                        }
+                        // Readability's sentences and words (while its side of the pane is open)
+                        if read_on {
+                            for i in crate::spelling::readability_marks(app, text) {
+                                marks.push(Mark { a: p.start + i.start, b: p.start + i.end, para: line.para, issue: Some(i) });
                             }
                         }
                         let rects: Vec<(Mark, usize, Rect)> = marks.into_iter().flat_map(|m| mark_rects(&l, &m).into_iter().map(move |(qi, r)| (m.clone(), qi, r))).collect();
@@ -1423,7 +1430,30 @@ fn mark_rects(l: &Layout, m: &Mark) -> Vec<(usize, Rect)> {
 /// The dotted underlines of `rects` on page `pi` (the spell checker's dots, in the mark's colour),
 /// remembered for a click on them. The word the caret is in isn't marked yet.
 fn draw_marks(app: &mut App, l: &Layout, painter: &egui::Painter, pi: usize, caret: Option<usize>, rects: &[(Mark, usize, Rect)], zoom: f32) {
+    // Readability's: a fill behind the words, sentences under the words in them
+    for pass in 0..2 {
+        for (m, qi, r) in rects {
+            let Some(kind) = m.issue.as_ref().map(|i| i.kind).filter(|k| crate::readability::is_ours(k)) else { continue };
+            let sentence = matches!(kind, "Hard" | "VeryHard");
+            if *qi != pi || sentence != (pass == 0) {
+                continue;
+            }
+            let a = app.canvas.page_to_screen(l, *qi, r.min);
+            let b = app.canvas.page_to_screen(l, *qi, r.max);
+            let col = m.color();
+            let alpha = match kind {
+                "Hard" => 0.36,
+                "VeryHard" => 0.27,
+                _ => 0.30,
+            };
+            painter.rect_filled(Rect::from_min_max(a, b), 1.5, col.gamma_multiply(alpha));
+            app.canvas.marks.push((Rect::from_min_max(a, b), m.clone()));
+        }
+    }
     for (m, qi, r) in rects {
+        if m.issue.as_ref().is_some_and(|i| crate::readability::is_ours(i.kind)) {
+            continue;
+        }
         if *qi != pi || (m.issue.is_none() && caret.is_some_and(|c| c >= m.a && c <= m.b)) {
             continue;
         }
@@ -1822,7 +1852,10 @@ fn interact(app: &mut App, ui: &egui::Ui, resp: &egui::Response) {
         // (where the press was: canvas.clicks)
         if let (Some(p), o) = (pos, app.canvas.clicks.1) {
             if p.distance(o) < 4.0 {
-                let hit = app.canvas.marks.iter().find(|(r, _)| r.expand2(vec2(1.0, 2.0)).contains(p)).map(|m| m.1.clone());
+                // (a word's mark before the sentence's around it)
+                let sentence = |m: &Mark| m.issue.as_ref().is_some_and(|i| matches!(i.kind, "Hard" | "VeryHard"));
+                let at = |r: &Rect| r.expand2(vec2(1.0, 2.0)).contains(p);
+                let hit = app.canvas.marks.iter().find(|(r, m)| at(r) && !sentence(m)).or_else(|| app.canvas.marks.iter().find(|(r, _)| at(r))).map(|m| m.1.clone());
                 if let Some(m) = hit {
                     crate::grammar_ui::open(app, &m);
                 }

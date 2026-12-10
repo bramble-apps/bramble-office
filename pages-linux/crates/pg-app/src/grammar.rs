@@ -29,6 +29,8 @@ pub enum Fix {
     /// Insert after the flagged text.
     Insert(String),
     Remove,
+    /// Remove, and this many bytes after it (the comma and space after a filler).
+    Cut(usize),
 }
 
 impl Fix {
@@ -38,7 +40,7 @@ impl Fix {
             Fix::Replace(s) if s.is_empty() => format!("Remove “{flagged}”"),
             Fix::Replace(s) => s.clone(),
             Fix::Insert(s) => format!("Add “{}”", s.trim()),
-            Fix::Remove => format!("Remove “{flagged}”"),
+            Fix::Remove | Fix::Cut(_) => format!("Remove “{flagged}”"),
         }
     }
     /// The edit for flagged bytes `a..b`: the range to replace and its new text.
@@ -47,6 +49,7 @@ impl Fix {
             Fix::Replace(s) => (a, b, s.clone()),
             Fix::Insert(s) => (b, b, s.clone()),
             Fix::Remove => (a, b, String::new()),
+            Fix::Cut(n) => (a, b + n, String::new()),
         }
     }
 }
@@ -94,6 +97,11 @@ fn ceil(s: &str, mut i: usize) -> usize {
 /// and style, cyan miscellaneous…); a misspelled word (no kind) is "Spelling".
 pub fn kind_color(kind: &str) -> egui::Color32 {
     let (r, g, b) = match kind {
+        // (Readability's: sentences yellow and red, weakeners blue, plainer words violet)
+        "VeryHard" => (0xe0, 0x3e, 0x3e),
+        "Hard" => (0xe0, 0xa1, 0x0b),
+        "Adverb" | "Passive" | "Qualifier" | "Intensifier" | "WeakVerb" | "Filler" | "HiddenAction" | "Negative" => (0x1e, 0x9b, 0xd7),
+        "Simpler" => (0x8b, 0x4f, 0xe8),
         "Spelling" => (0xe5, 0x48, 0x4d),
         "Typo" => (0xee, 0x5a, 0x3c),
         "Repetition" => (0xc4, 0x5a, 0x0c),
@@ -111,6 +119,9 @@ pub fn kind_color(kind: &str) -> egui::Color32 {
 
 /// A kind's name for people ("WordChoice" → "Word Choice").
 pub fn kind_name(kind: &str) -> String {
+    if crate::readability::is_ours(kind) {
+        return crate::readability::title(kind).to_string();
+    }
     let mut out = String::new();
     for (i, c) in kind.chars().enumerate() {
         if i > 0 && c.is_uppercase() {
@@ -500,6 +511,16 @@ fn without_ignored(text: &str, v: Arc<Vec<Issue>>) -> Arc<Vec<Issue>> {
         Some(set) if !set.is_empty() && v.iter().any(|i| set.contains(&i.ignore_key(text))) => Arc::new(v.iter().filter(|i| !set.contains(&i.ignore_key(text))).cloned().collect()),
         _ => v,
     }
+}
+
+/// How many issues were ignored (the canvas's marks are worked out again when it changes).
+pub fn ignored_count() -> u64 {
+    IGNORED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.len() as u64).unwrap_or(0)
+}
+
+/// Was this issue of paragraph `text` ignored?
+pub fn is_ignored(text: &str, i: &Issue) -> bool {
+    IGNORED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(&i.ignore_key(text)))
 }
 
 /// Ignore: this issue isn't shown again until Letters quits.
