@@ -478,19 +478,10 @@ fn readability_header(app: &mut App, ui: &mut egui::Ui, r: &crate::readability::
         "The reading grade (Automated Readability Index: letters per word and words per sentence) of the text. Lower is easier. Aim for grade {} or lower, an average adult reader. Fewer than 14 words is always Good.",
         rd::TARGET
     );
-    let info_key = egui::Id::unique("readability-info");
-    let mut info_open: bool = ui.data(|d| d.get_temp(info_key)).unwrap_or(false);
     ui.horizontal(|ui| {
         ui.label(RichText::new("Readability").size(17.0).strong());
-        crate::grammar_ui::info_button(ui, &info, &mut info_open);
+        crate::grammar_ui::info_button(ui, &info);
     });
-    if info_open {
-        egui::Frame::new().fill(ui.visuals().extreme_bg_color).corner_radius(6).inner_margin(8).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(RichText::new(&info).size(12.5).color(theme::TEXT_DIM()));
-        });
-    }
-    ui.data_mut(|d| d.insert_temp(info_key, info_open));
     ui.label(RichText::new(rd::grade_text(g)).size(22.0).color(gc));
     ui.label(RichText::new(if verdict == "Good" { "Good.".to_string() } else { format!("{verdict}. Aim for {}.", rd::TARGET) }).size(14.0).color(theme::TEXT_DIM()));
     ui.add_space(4.0);

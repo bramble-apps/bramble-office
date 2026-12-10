@@ -351,7 +351,7 @@ const WEAK: &[&str] = &[
 const SIMPLER: &[(&str, &str)] = &[
     ("accompany", "go with"), ("accomplish", "do|carry out"), ("accorded", "given"), ("accordingly", "so"), ("accrue", "add|gain"),
     ("additional", "more|extra"), ("adjacent to", "next to"), ("advantageous", "helpful"), ("adversely impact", "hurt"),
-    ("aforementioned", ""), ("aggregate", "total"), ("alleviate", "ease|reduce"), ("allocate", "divide|give"),
+    ("aforementioned", "this|the"), ("aggregate", "total"), ("alleviate", "ease|reduce"), ("allocate", "divide|give"),
     ("alternatively", "or"), ("ameliorate", "improve|help"), ("anticipate", "expect"), ("apparent", "clear|plain"),
     ("appreciable", "many"), ("approximately", "about"), ("ascertain", "find out|learn"), ("assist", "help"), ("assistance", "help"),
     ("attain", "reach|meet"), ("at the present time", "now"), ("at this point in time", "now"), ("by means of", "by|with"),
@@ -372,9 +372,9 @@ const SIMPLER: &[(&str, &str)] = &[
     ("indicate", "show|say"), ("indication", "sign"), ("initial", "first"), ("initiate", "start|begin"),
     ("in lieu of", "instead of"), ("in order that", "so"), ("in order to", "to"), ("in regard to", "about"),
     ("in relation to", "about"), ("in the amount of", "for"), ("in the event of", "if"), ("in the event that", "if"),
-    ("in the near future", "soon"), ("in the process of", ""), ("in view of", "since"), ("is applicable to", "applies to"),
+    ("in the near future", "soon"), ("in the process of", "while|in"), ("in view of", "since"), ("is applicable to", "applies to"),
     ("is authorized to", "may"), ("is responsible for", "handles"), ("it is essential", "must"), ("it appears", "it seems"),
-    ("literally", ""), ("magnitude", "size"), ("maintain", "keep"), ("maximum", "most|largest"), ("methodology", "method"),
+    ("literally", "really|truly"), ("magnitude", "size"), ("maintain", "keep"), ("maximum", "most|largest"), ("methodology", "method"),
     ("minimize", "reduce|cut"), ("minimum", "least|smallest"), ("modify", "change"), ("monitor", "check|watch"),
     ("necessitate", "need|cause"), ("notify", "tell"), ("notwithstanding", "despite|still"), ("numerous", "many"),
     ("objective", "aim|goal"), ("obligate", "bind"), ("observe", "see"), ("on a regular basis", "regularly"),
@@ -481,8 +481,11 @@ fn lists() -> &'static Lists {
                 }
             }
         }
+        // (plainer words, then Remove: "use simpler alternatives or remove")
         for (p, f) in SIMPLER {
-            add(p, "Simpler", f.split('|').map(str::to_string).collect());
+            let mut fixes: Vec<String> = f.split('|').filter(|x| !x.is_empty()).map(str::to_string).collect();
+            fixes.push(String::new());
+            add(p, "Simpler", fixes);
         }
         let longest = phrases.keys().map(|k| k.split(' ').count()).max().unwrap_or(1);
         Lists {
@@ -801,6 +804,9 @@ mod tests {
         // fixes keep the capital
         let (is, _) = check("Utilize it.");
         assert_eq!(is[0].fixes[0], Fix::Replace("Use".into()));
+        // plainer words first, Remove last
+        let (is, _) = check("We met in the process of moving.");
+        assert_eq!(is[0].fixes, vec![Fix::Replace("while".into()), Fix::Replace("in".into()), Fix::Cut(1)]);
     }
 
     #[test]

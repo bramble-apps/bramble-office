@@ -148,17 +148,27 @@ pub fn card_frame() -> egui::Frame {
         .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(90) })
 }
 
-/// An ⓘ: its text on hover, and a click shows it (or hides it) under the title, `open` kept by
-/// the caller. Drawn here at one size, brighter on hover.
-pub fn info_button(ui: &mut egui::Ui, tip: &str, open: &mut bool) {
-    let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::click());
-    let c = if *open || resp.hovered() { theme::TEXT() } else { theme::TEXT_DIM() };
-    theme::centered(ui.painter(), r.center(), "ⓘ", egui::FontId::proportional(13.0), c);
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let resp = if *open { resp } else { resp.on_hover_text(tip) };
-    if resp.clicked() {
-        *open = !*open;
+/// An ⓘ: its text in a card the moment the pointer is on it, fading in (drawn here at one size,
+/// brighter on hover).
+pub fn info_button(ui: &mut egui::Ui, tip: &str) {
+    let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::hover());
+    let on = resp.hovered();
+    theme::centered(ui.painter(), r.center(), "ⓘ", egui::FontId::proportional(13.0), if on { theme::TEXT() } else { theme::TEXT_DIM() });
+    let id = resp.id.with("info-tip");
+    let alpha = ui.ctx().animate_bool_with_time(id, on, 0.12);
+    if alpha <= 0.0 {
+        return;
     }
+    let screen = ui.ctx().content_rect();
+    const W: f32 = 260.0;
+    let x = r.min.x.min(screen.max.x - W - 8.0).max(screen.min.x + 8.0);
+    egui::Area::new(id).order(egui::Order::Tooltip).fixed_pos(pos2(x, r.max.y + 6.0)).interactable(false).show(ui.ctx(), |ui| {
+        ui.multiply_opacity(alpha);
+        card_frame().inner_margin(10).show(ui, |ui| {
+            ui.set_max_width(W - 20.0);
+            ui.label(RichText::new(tip).size(12.5));
+        });
+    });
 }
 
 /// A plain button with an outline, drawn here (one size; hover only lightens it).
@@ -272,8 +282,6 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
     let alpha = ctx.animate_bool_with_time(egui::Id::unique("grammar-card-fade"), seen, 0.15);
     let area = egui::Area::new(egui::Id::unique("grammar-card")).order(egui::Order::Foreground).fixed_pos(pos).interactable(alpha > 0.5);
     let info_tip = if ours { info_of(kind).to_string() } else { format!("“{title}”: a rule of Harper, the grammar checker. Settings > Grammar lists them all.") };
-    let info_key = egui::Id::unique(("grammar-card-info", pop.a, pop.b));
-    let mut info_open: bool = ctx.data(|d| d.get_temp(info_key)).unwrap_or(false);
     let resp = area.show(ctx, |ui| {
         ui.multiply_opacity(alpha);
         card_frame().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
@@ -282,7 +290,7 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
             ui.horizontal(|ui| {
                 dot(ui, col);
                 ui.label(RichText::new(if ours { title.clone() } else { grammar::kind_name(kind) }).size(16.0).strong());
-                info_button(ui, &info_tip, &mut info_open);
+                info_button(ui, &info_tip);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let (r, x) = ui.allocate_exact_size(vec2(26.0, 24.0), egui::Sense::click());
                     let c = if x.hovered() { theme::TEXT() } else { theme::TEXT_DIM() };
@@ -296,12 +304,6 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
                     }
                 });
             });
-            if info_open {
-                egui::Frame::new().fill(ui.visuals().extreme_bg_color).corner_radius(6).inner_margin(8).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(RichText::new(&info_tip).size(12.5).color(theme::TEXT_DIM()));
-                });
-            }
             ui.label(RichText::new(&message).size(14.0).color(if ours { theme::TEXT_DIM() } else { theme::TEXT() }));
             if fixes.is_empty() && !ours {
                 ui.label(RichText::new(if pop.issue.is_some() { "No suggestions" } else { "No Guesses Found" }).color(theme::TEXT_DIM()));
@@ -349,7 +351,6 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
             });
         });
     });
-    ctx.data_mut(|d| d.insert_temp(info_key, info_open));
     // the point at the words (at the first or last line's middle)
     let card = resp.response.rect;
     ctx.data_mut(|d| d.insert_temp(h_key, card.height()));
