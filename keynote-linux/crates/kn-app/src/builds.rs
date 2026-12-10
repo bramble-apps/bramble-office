@@ -140,8 +140,8 @@ pub fn fx_of(b: &Build) -> Fx {
     } else if has("fade and scale") || has("expand") || has("fromdarkness") {
         // (Fade and Scale is stored as "com.apple.iWork.Keynote.FromDarkness", R43)
         Fx::FadeScale
-    } else if has("fly") || has("sidezoom") {
-        // (Fly In is "apple:sidezoom", R43: not a scale)
+    } else if has("fly") || has("sidezoom") || has("drive by") {
+        // (Fly In is "apple:sidezoom", R43: not a scale; Keydeck up to 0.6.3 wrote "apple:drive-by")
         Fx::Move { fly: true }
     } else if has("move") || e == "slide" {
         Fx::Move { fly: false }
@@ -1562,6 +1562,7 @@ impl Group {
         let (to, tracks) = timeline(scene, from);
         let total = tracks.iter().map(|t| t.start + t.dur).fold(0.0, f32::max);
         let st = state_at(scene, from);
+        let end = state_at(scene, to);
         let k = width as f32 / scene.size.w;
         let animated: HashSet<ObjId> = tracks.iter().filter(|t| matches!(t.kind, Kind::In | Kind::Out | Kind::Action)).map(|t| t.build.drawable).collect();
         let mut pieces = Vec::new();
@@ -1634,15 +1635,18 @@ impl Group {
                 let (lo, hi) = if st.hidden.contains(&d.id) { (0, 0) } else { st.paras.get(&d.id).copied().unwrap_or((0, n)) };
                 let moving: Vec<(usize, usize)> = my.iter().filter_map(|i| tracks[*i].paras).collect();
                 let keep: Vec<usize> = (lo..hi).filter(|k| !moving.iter().any(|(a, b)| k >= a && k < b)).collect();
+                // By Highlighted Paragraph: the paragraphs already shown stay dimmed while the
+                // new one builds in (only it is highlighted), as they are once it has
+                let dim = end.dim.get(&d.id).copied().unwrap_or(0);
                 if let (Some(a), Some(b)) = (keep.first(), keep.last()) {
-                    let part = masked(d, *a, *b + 1);
+                    let part = dimmed(masked(d, *a, *b + 1), dim);
                     let layer = render_layer(ctx, r, doc, &part, &x, k, false);
                     let env_rect = layer.as_ref().map(|l| l.rect).unwrap_or(Rect::NOTHING);
                     pieces.push(Piece::Obj(ObjPiece { id: d.id, layer, visible: true, alpha: x.opacity.unwrap_or(d.opacity), tracks: Vec::new(), line: None, paths: HashMap::new(), env_rect, gallery: None, units: Vec::new() }));
                 }
                 for &i in &my {
                     let (a, b) = tracks[i].paras.unwrap_or((0, n));
-                    let part = masked(d, a, b);
+                    let part = dimmed(masked(d, a, b), dim);
                     let layer = render_layer(ctx, r, doc, &part, &x, k, tracks[i].fx == Fx::Blur);
                     let env_rect = layer.as_ref().map(|l| l.rect).unwrap_or(Rect::NOTHING);
                     pieces.push(Piece::Obj(ObjPiece {
@@ -1919,6 +1923,12 @@ mod tests {
         assert_eq!(fx_of(&b("In", "apple:move in character")), Fx::Move { fly: false });
         // R43: Keynote 15.4's stored ids
         assert_eq!(fx_of(&b("In", "apple:sidezoom")), Fx::Move { fly: true });
+        assert_eq!(fx_of(&b("In", "apple:drive-by")), Fx::Move { fly: true });
+        // what the inspector writes for Fly In / Fly Out plays as Fly, not a fade (#21)
+        for (name, kind) in [("Fly In", "In"), ("Fly Out", "Out")] {
+            let id = kn_model::buildedit::EFFECTS.iter().find(|e| e.0 == name).unwrap().1;
+            assert_eq!(fx_of(&b(kind, id)), Fx::Move { fly: true }, "{name}");
+        }
         assert_eq!(fx_of(&b("In", "com.apple.iWork.Keynote.FromDarkness")), Fx::FadeScale);
         assert_eq!(fx_of(&b("In", "com.apple.iWork.Keynote.BUKAnvil")), Fx::Anvil);
         assert_eq!(fx_of(&b("In", "com.apple.iWork.Keynote.KLNBouncy")), Fx::Bouncy);
@@ -1933,6 +1943,27 @@ mod tests {
         assert_eq!(fx_of(&b("Action", "apple:action-motion-path")), Fx::Path);
         assert_eq!(fx_of(&b("In", "apple:something-new")), Fx::Dissolve);
         assert_eq!(kind_of(&b("In", "apple:movie-start")), Kind::Media(true));
+    }
+
+    #[test]
+    fn fly_in_moves_from_the_edge() {
+        // #21: Fly In travels in from off the slide (not a fade in place), slowing down
+        let b = Build { id: 1, drawable: 2, kind: "In".into(), effect: "apple:sidezoom".into(), delivery: String::new(), duration: 1.0, direction: 11, params: BuildParams::default() };
+        let env = Env { rect: Rect::from_min_max(pos2(400.0, 300.0), pos2(600.0, 400.0)), slide: vec2(1024.0, 768.0) };
+        let at = |t: f32| {
+            let mut lk = Look::new(1.0);
+            look_in(&mut lk, fx_of(&b), &b, t, &env);
+            lk
+        };
+        // left to right: starts at the slide's left edge, tiny and clear
+        assert!(at(0.0).offset.x + env.rect.center().x <= 0.0, "{:?}", at(0.0));
+        assert!(at(0.0).sx < 0.01 && at(0.0).alpha < 0.01);
+        assert_eq!(at(0.0).offset.y, 0.0);
+        let (q, h) = (at(0.25).offset.x, at(0.5).offset.x);
+        assert!(q < h && h < 0.0);
+        // eases out: more ground covered in the first half than the second
+        assert!(h - at(0.0).offset.x > -h);
+        assert_eq!(at(1.0), Look::new(1.0));
     }
 
     #[cfg_attr(not(private_testdata), ignore = "needs the private test files")]
@@ -1962,5 +1993,18 @@ mod tests {
         let t = s.text.as_ref().unwrap();
         let visible: Vec<bool> = t.paragraphs.iter().filter(|p| !t.text[p.start..p.end].trim().is_empty()).map(|p| p.runs.iter().any(|r| r.style.color.a > 0.0)).collect();
         assert!(visible[0] && !visible[1]);
+        // #20 By Highlighted Paragraph: while paragraph 2 builds in, paragraph 1 stays dimmed
+        sc.builds[0].delivery = "By Highlighted Paragraph".into();
+        let (to, _) = timeline(&sc, 1);
+        let dim = state_at(&sc, to).dim.get(&d.id).copied();
+        assert_eq!(dim, Some(1));
+        let alpha = |d: &Drawable, k: usize| {
+            let DrawableKind::Shape(s) = &d.kind else { panic!() };
+            let t = s.text.as_ref().unwrap();
+            t.paragraphs.iter().filter(|p| !t.text[p.start..p.end].trim().is_empty()).nth(k).unwrap().runs[0].style.color.a
+        };
+        let (kept, moving) = (dimmed(masked(&d, 0, 1), dim.unwrap()), dimmed(masked(&d, 1, 2), dim.unwrap()));
+        assert!(alpha(&kept, 0) < alpha(&d, 0) * 0.5);
+        assert_eq!(alpha(&moving, 1), alpha(&d, 1));
     }
 }
