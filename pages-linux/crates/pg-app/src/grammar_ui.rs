@@ -144,7 +144,21 @@ pub fn card_frame() -> egui::Frame {
 
 /// A suggestion: a tinted pill in the issue's colour.
 pub fn suggestion_button(ui: &mut egui::Ui, label: &str, c: Color32) -> egui::Response {
-    ui.add(egui::Button::new(theme::bold(label).color(if theme::is_light() { c.gamma_multiply(0.85) } else { c.linear_multiply(1.2) })).fill(c.gamma_multiply(0.14)).stroke(egui::Stroke::new(1.0, c.gamma_multiply(0.45))).corner_radius(6))
+    // (drawn here: the theme's buttons grow and shrink on hover; this one only brightens)
+    let text = if theme::is_light() { c.gamma_multiply(0.85) } else { c.linear_multiply(1.2) };
+    let font = egui::FontId::new(13.5, egui::FontFamily::Name("bold".into()));
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font, text);
+    let (r, resp) = ui.allocate_exact_size(galley.size() + vec2(20.0, 10.0), egui::Sense::click());
+    let (fill, edge) = if resp.is_pointer_button_down_on() {
+        (0.34, 0.8)
+    } else if resp.hovered() {
+        (0.24, 0.7)
+    } else {
+        (0.14, 0.45)
+    };
+    ui.painter().rect(r, 6.0, c.gamma_multiply(fill), egui::Stroke::new(1.0, c.gamma_multiply(edge)), egui::StrokeKind::Inside);
+    ui.painter().galley(r.center() - galley.size() / 2.0, galley, text);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// What the card says: (tone, title, message, fixes as (label, action)).

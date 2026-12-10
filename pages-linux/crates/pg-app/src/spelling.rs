@@ -695,17 +695,19 @@ pub fn pane(app: &mut App, ui: &mut egui::Ui) {
             let r = egui::Frame::new().fill(card_bg).stroke(egui::Stroke::new(1.0, border)).corner_radius(10).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 8.0);
+                // (the chevron on the right first; the words then fit what's left, cut with "…")
                 let head = ui
                     .horizontal(|ui| {
-                        crate::grammar_ui::dot(ui, col);
-                        ui.label(theme::bold(crate::grammar::kind_name(f.kind)));
-                        if !open {
-                            let w = if f.word.chars().count() > 22 { format!("{}…", f.word.chars().take(21).collect::<String>()) } else { f.word.clone() };
-                            ui.label(RichText::new(w).color(theme::TEXT_DIM()));
-                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let (cr, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
                             chevron(ui, cr.center(), open, theme::TEXT_DIM());
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                crate::grammar_ui::dot(ui, col);
+                                ui.add(egui::Label::new(theme::bold(crate::grammar::kind_name(f.kind))).truncate());
+                                if !open {
+                                    ui.add(egui::Label::new(RichText::new(f.word.replace('\n', " ")).color(theme::TEXT_DIM())).truncate());
+                                }
+                            });
                         });
                     })
                     .response;
