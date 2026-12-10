@@ -522,7 +522,7 @@ fn readability_header(app: &mut App, ui: &mut egui::Ui, r: &crate::readability::
         card(ui, kind, &mut |ui| {
             ui.horizontal_top(|ui| {
                 count_pill(ui, n, crate::grammar::kind_color(kind));
-                let w = ui.available_width() - 26.0;
+                let w = (ui.available_width() - 20.0 - 2.0 * ui.spacing().item_spacing.x).max(40.0);
                 ui.allocate_ui_with_layout(egui::vec2(w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| { ui.set_width(w); ui.add(egui::Label::new(RichText::new(rd::sentence_line(kind, n, r.counts.sentences)).size(13.5)).wrap()) });
                 if eye(ui, shown, rd::title(kind)) {
                     toggle = Some((kind.into(), !shown));
@@ -557,7 +557,7 @@ fn readability_header(app: &mut App, ui: &mut egui::Ui, r: &crate::readability::
                 let shown = !hidden.iter().any(|h| h == k);
                 ui.horizontal_top(|ui| {
                     count_pill(ui, r.n(k), crate::grammar::kind_color(k).gamma_multiply(if shown { 1.0 } else { 0.5 }));
-                    let w = ui.available_width() - 26.0;
+                    let w = (ui.available_width() - 20.0 - 2.0 * ui.spacing().item_spacing.x).max(40.0);
                     ui.allocate_ui_with_layout(egui::vec2(w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| { ui.set_width(w); ui.add(egui::Label::new(RichText::new(rd::kind_line(r, k)).size(13.0)).wrap()) });
                     if eye(ui, shown, rd::title(k)) {
                         toggle = Some((k.into(), !shown));
@@ -572,7 +572,7 @@ fn readability_header(app: &mut App, ui: &mut egui::Ui, r: &crate::readability::
     card(ui, "Simpler", &mut |ui| {
         ui.horizontal_top(|ui| {
             count_pill(ui, n, crate::grammar::kind_color("Simpler"));
-            let w = ui.available_width() - 26.0;
+            let w = (ui.available_width() - 20.0 - 2.0 * ui.spacing().item_spacing.x).max(40.0);
             ui.allocate_ui_with_layout(egui::vec2(w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| { ui.set_width(w); ui.add(egui::Label::new(RichText::new(rd::kind_line(r, "Simpler")).size(13.5)).wrap()) });
             if eye(ui, shown, "simpler alternative") {
                 toggle = Some(("Simpler".into(), !shown));
@@ -624,16 +624,24 @@ pub fn pane(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     let readability = sp.report.clone().filter(|_| tab == 1);
+    // the Readability side: its counts and cards, scrolling inside the pane like the Grammar side
     if let Some(r) = &readability {
-        if let Some(k) = readability_header(app, ui, r, sp.writing, border) {
-            match k {
-                "Grammar" => app.problems_tab = 0,
-                _ => {}
-            }
-            app.spelling = Some(sp);
-            force(app);
-            return;
+        let mut res = None;
+        egui::ScrollArea::vertical().id_salt("readability-side").auto_shrink([false, false]).show(ui, |ui| {
+            res = readability_header(app, ui, r, sp.writing, border);
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(4.0);
+            ui.label(RichText::new("Click a highlight in the text to see what to change.").size(12.5).color(theme::TEXT_DIM()));
+        });
+        if res == Some("Grammar") {
+            app.problems_tab = 0;
         }
+        app.spelling = Some(sp);
+        if res.is_some() {
+            force(app);
+        }
+        return;
     }
     // the title and the count
     if readability.is_none() { ui.horizontal(|ui| {

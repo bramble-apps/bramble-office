@@ -317,6 +317,7 @@ mod engine {
                     out.push(to_issue(text, &rule, &l));
                 }
             }
+            out.retain(|i| !false_alarm(text, i));
             tidy(&mut out);
             out
         }
@@ -402,6 +403,17 @@ pub use engine::Checker;
 
 /// In order, one issue per place (the first rule's when two flag the same words), none empty
 /// unless it inserts.
+/// Harper's flags known to be wrong here: "Nominal Wants" after a causative verb and its object
+/// ("makes someone want to", "let them want", "helped him want"), where the bare verb is right.
+pub fn false_alarm(text: &str, i: &Issue) -> bool {
+    if i.rule != "NominalWants" {
+        return false;
+    }
+    let before: Vec<String> = text[..i.start.min(text.len())].split_whitespace().rev().take(3).map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).collect();
+    const CAUSE: &[&str] = &["make", "makes", "made", "making", "let", "lets", "letting", "help", "helps", "helped", "helping", "have", "has", "had", "having", "see", "saw", "watch", "watched", "hear", "heard"];
+    before.iter().skip(1).any(|w| CAUSE.contains(&w.as_str()))
+}
+
 pub fn tidy(v: &mut Vec<Issue>) {
     v.sort_by(|a, b| (a.start, std::cmp::Reverse(a.end)).cmp(&(b.start, std::cmp::Reverse(b.end))));
     let mut end = 0usize;
@@ -631,6 +643,17 @@ mod tests {
     }
 
     #[test]
+    fn causative_want_is_not_flagged() {
+        let i = |s: usize, e: usize| Issue { start: s, end: e, rule: "NominalWants".into(), kind: "Miscellaneous", tone: Tone::Grammar, message: String::new(), fixes: vec![] };
+        let t = "Thirty seconds that makes someone want to hear more.";
+        let a = t.find("want").unwrap();
+        assert!(super::false_alarm(t, &i(a, a + 4)));
+        let t = "He want to go.";
+        let a = t.find("want").unwrap();
+        assert!(!super::false_alarm(t, &i(a, a + 4)));
+    }
+
+    #[test]
     fn kinds_have_names_and_colours() {
         assert_eq!(super::kind_name("WordChoice"), "Word Choice");
         assert_eq!(super::kind_name("Spelling"), "Spelling");
@@ -650,6 +673,9 @@ mod tests {
     fn harper_finds_grammar_with_byte_ranges() {
         let cfg = Config { dialect: 1, ..Default::default() };
         let mut c = Checker::new(&cfg);
+        // (a causative "want" isn't flagged: "makes someone want to")
+        let w = c.lint("Thirty seconds, said out loud, that makes someone want to hear more.");
+        assert!(!w.iter().any(|i| i.rule.contains("Want")), "{w:#?}");
         // "é" before the error: the range must still land on the words
         let t = "Our café is open. This is a apple. I saw the the dog.";
         let v = c.lint(t);

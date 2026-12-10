@@ -618,6 +618,11 @@ pub fn check(text: &str) -> (Vec<Issue>, Counts) {
             let key: String = words[i..i + n].iter().map(|w| w.low.as_str()).collect::<Vec<_>>().join(" ");
             if let Some(found) = l.phrases.get(&key) {
                 let (kind, fixes) = &found[0];
+                // ("don't have to", "didn't have to": "have to" is "need to", not "lack")
+                let last = words[i + n - 1].low.as_str();
+                if *kind == "Negative" && matches!(last, "have" | "has" | "had") && words.get(i + n).is_some_and(|w| w.low == "to" || w.low == "got") {
+                    continue;
+                }
                 out.push(issue(text, words[i].a, words[i + n - 1].b, kind, fixes));
                 for t in &mut taken[i..i + n] {
                     *t = true;
@@ -798,6 +803,9 @@ mod tests {
         assert!(has("very", "Intensifier"));
         assert!(has("did not remember", "Negative"));
         assert!(has("Basically", "Filler"));
+        // "don't have to" is "need not", not "lack"
+        assert!(kinds("You don’t have to but it helps.").iter().all(|x| x.1 != "Negative"));
+        assert!(kinds("They don't have time.").iter().any(|x| x.1 == "Negative"));
         // a removed filler takes its comma and space with it
         let (is, _) = check("Basically, it rained.");
         assert_eq!(is[0].fixes[0].edit(is[0].start, is[0].end), (0, 11, String::new()));
