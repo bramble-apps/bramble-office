@@ -161,6 +161,7 @@ class _DocScreenState extends State<DocScreen> {
 
   /// The phone layout last frame (null before the first); the first frame.
   bool? _wasCompact;
+  final _sheetRule = SheetAndKeyboard();
   bool? _wasInspector;
   bool _firstFrame = true;
   Map<String, dynamic> _chrome = {};
@@ -779,6 +780,12 @@ class _DocScreenState extends State<DocScreen> {
       }
     }
     _firstFrame = false;
+    final docKey = '${_status['path']}|${_status['title']}|${(_status['windows'] as List? ?? const []).any((w) => w['id'] == 'chooser')}';
+    _sheetRule.check(context, compact: compact, sheetOpen: showInspector, doc: docKey, hideSheet: () {
+      if (_status['inspector'] != true) return;
+      e.toolbar(_status['inspectorMode'] as String? ?? 'Format');
+      _refreshAll();
+    });
     final size = _geo['size'] as List?;
     final slideSize = size == null ? const Size(1920, 1080) : Size((size[0] as num).toDouble(), (size[1] as num).toDouble());
     final showNav = open && _status['navigator'] == true;

@@ -684,6 +684,33 @@ class DocViewState extends State<DocView> with TickerProviderStateMixin {
   /// What the menu points at (local): the selected text, else the selected objects, else the
   /// caret, else the touch; kept to the part in view.
   Rect _menuAnchor() {
+    final r = _selectionRect();
+    final view = Rect.fromLTWH(0, _top, _view.width, _view.height);
+    final shown = r?.intersect(view);
+    if (shown == null || shown.width < 0 || shown.height < 0) return Rect.fromCenter(center: _menuPoint, width: 1, height: 1);
+    return shown;
+  }
+
+  /// The phone layout's Format sheet came to rest with its top edge at `top` (global): the
+  /// caret or selected text, if it's under it, scrolls up into view above it (#17).
+  void revealAbove(double top) {
+    if (_ov['caret'] == null && (_ov['rects'] as List? ?? const []).isEmpty) return;
+    final r = _selectionRect();
+    final box = context.findRenderObject() as RenderBox?;
+    if (r == null || box == null || !box.hasSize) return;
+    final limit = box.globalToLocal(Offset(0, top)).dy - 24;
+    if (r.bottom <= limit || r.top < _top) return;
+    // (as little as brings its foot above the sheet, its head kept below the toolbar's band)
+    final by = math.min(r.bottom - limit, r.top - _top - 8);
+    if (by <= 0) return;
+    _fling.stop();
+    _scroll = _scroll + Offset(0, by / _shownZoom);
+    _sync();
+    refresh();
+  }
+
+  /// The selected text, else the selected objects, else the caret (local), or null.
+  Rect? _selectionRect() {
     final np = _pages.length;
     Rect? r;
     void add(Rect x) => r = r == null ? x : r!.expandToInclude(x);
@@ -708,10 +735,7 @@ class DocViewState extends State<DocView> with TickerProviderStateMixin {
         r = Rect.fromLTWH(a.dx, a.dy, 1, v[3] * _shownZoom);
       }
     }
-    final view = Rect.fromLTWH(0, _top, _view.width, _view.height);
-    final shown = r?.intersect(view);
-    if (shown == null || shown.width < 0 || shown.height < 0) return Rect.fromCenter(center: _menuPoint, width: 1, height: 1);
-    return shown;
+    return r;
   }
 
   /// Whether `local` is on the selected text.

@@ -23,6 +23,7 @@ import 'edit_menu.dart';
 import 'look.dart';
 import 'table_chrome.dart';
 import 'touch_menu.dart';
+import 'inspector.dart' show SheetAndKeyboard;
 import 'widgets.dart' show LookScope;
 
 class SheetView extends StatefulWidget {
@@ -219,7 +220,8 @@ class SheetViewState extends State<SheetView> with TickerProviderStateMixin {
     // the sheet's keys: when cells or an object are selected and nothing types elsewhere
     final st = e.status();
     if (st['editingText'] == true) {
-      if (!_focus.hasFocus) showKeyboard();
+      // (not while the phone layout's Format sheet is up: one at a time, #17)
+      if (!_focus.hasFocus && !SheetAndKeyboard.sheetUp) showKeyboard();
     } else if ((st['cells'] == true || (st['objects'] as int? ?? 0) > 0) && st['editingCell'] != true) {
       // (only when nothing else has the keys: the find field, a dialog's field keep them)
       final f = FocusManager.instance.primaryFocus;

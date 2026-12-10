@@ -147,6 +147,7 @@ class _SheetScreenState extends State<SheetScreen> {
 
   /// The phone layout last frame (null before the first); the first frame.
   bool? _wasCompact;
+  final _sheetRule = SheetAndKeyboard();
   bool _firstFrame = true;
 
   /// A spreadsheet is opening (read on the engine's thread): the Opening… card shows.
@@ -793,6 +794,12 @@ class _SheetScreenState extends State<SheetScreen> {
       }
     }
     _firstFrame = false;
+    final docKey = '${_status['path']}|${_status['title']}|${(_status['windows'] as List? ?? const []).any((w) => w['id'] == 'chooser')}';
+    _sheetRule.check(context, compact: compact, sheetOpen: showInspector, doc: docKey, hideSheet: () {
+      if (_status['inspector'] != true) return;
+      e.run('Inspector > Hide Inspector');
+      _refreshAll();
+    });
     final mq = MediaQuery.of(context);
     final keyboardUp = mq.viewInsets.bottom > 0;
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -840,6 +847,7 @@ class _SheetScreenState extends State<SheetScreen> {
                       Positioned.fill(
                         child: InspectorSheet(
                           open: showInspector,
+                          keepBuilt: true,
                           onClose: () {
                             e.run('Inspector > Hide Inspector');
                             _refreshAll();

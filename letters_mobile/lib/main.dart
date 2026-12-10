@@ -136,6 +136,7 @@ class _DocScreenState extends State<DocScreen> {
 
   /// The phone layout last frame (null before the first); the first frame.
   bool? _wasCompact;
+  final _sheetRule = SheetAndKeyboard();
   bool _firstFrame = true;
   Map<String, dynamic> _chrome = {};
   Map<String, dynamic> _side = {};
@@ -617,6 +618,12 @@ class _DocScreenState extends State<DocScreen> {
       }
     }
     _firstFrame = false;
+    final docKey = '${_status['path']}|${_status['title']}|${(_status['windows'] as List? ?? const []).any((w) => w['id'] == 'chooser')}';
+    _sheetRule.check(context, compact: compact, sheetOpen: showInspector, doc: docKey, hideSheet: () {
+      if (_status['inspector'] != true) return;
+      e.run('Inspector > Hide Inspector');
+      _refreshAll();
+    });
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: look.light ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -706,6 +713,8 @@ class _DocScreenState extends State<DocScreen> {
                           e.run('Inspector > Hide Inspector');
                           _refreshAll();
                         },
+                        // (the caret or selection moves up into view above it)
+                        onRest: (top) => _doc.currentState?.revealAbove(top),
                         child: Inspector(engine: e, look: look, topInset: 0, revision: _rev, onChanged: _refreshAll, sheet: true),
                       ),
                     ),
