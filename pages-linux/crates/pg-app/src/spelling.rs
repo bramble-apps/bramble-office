@@ -407,7 +407,7 @@ pub fn tick(app: &mut App) {
 
 /// A click on a marked word while the pane is open: its card opens.
 pub fn focus(app: &mut App, a: usize) -> bool {
-    if !pane_open(app) {
+    if !pane_open(app) || readability_open(app) {
         return false;
     }
     refresh(app);
@@ -682,6 +682,10 @@ pub fn pane(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     ui.separator();
     ui.add_space(4.0);
+    // (Readability: a click on a highlight in the text opens its card there, grammar_ui::popover)
+    if readability.is_some() {
+        ui.label(RichText::new("Click a highlight in the text to see what to change.").size(12.5).color(theme::TEXT_DIM()));
+    } else {
     egui::ScrollArea::vertical().id_salt("problems-list").auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         if sp.list.is_empty() {
@@ -774,6 +778,7 @@ pub fn pane(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     });
+    }
     if let Some(i) = pick_row {
         sp.cur = i;
         sp.pick = 0;

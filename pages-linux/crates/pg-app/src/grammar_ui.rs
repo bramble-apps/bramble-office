@@ -86,7 +86,10 @@ pub fn action(app: &mut App, kind: &str, rest: &str) {
                 grammar::ignore(k);
             }
         }
-        "grule" => set_rule(&mut app.settings, rest, false),
+        "grule" => match rest.strip_prefix("readability:") {
+            Some(kind) => crate::spelling::toggle_kind(app, kind, false),
+            None => set_rule(&mut app.settings, rest, false),
+        },
         _ => {}
     }
     app.grammar_pop = None;
@@ -124,6 +127,9 @@ pub fn sync(app: &App, ctx: &egui::Context) {
 
 /// A rule's name for people ("Repeated Words").
 pub fn rule_title(rule: &str) -> String {
+    if let Some(kind) = rule.strip_prefix("readability:") {
+        return crate::readability::title(kind).to_string();
+    }
     grammar::catalogue().and_then(|c| c.rule(rule).map(|r| r.label.clone())).unwrap_or_else(|| grammar::rule_label(rule))
 }
 
@@ -175,7 +181,8 @@ pub fn card_content(pop: &Pop) -> (&'static str, String, String, Vec<(String, St
     }
 }
 
-/// The card under the clicked word.
+/// The card of a clicked mark: above the words with a point at them (below near the top), its
+/// title, an ⓘ and a close button, what's wrong, its fixes, then Ignore and the rule's switch.
 pub fn popover(app: &mut App, ctx: &egui::Context) {
     let Some(mut pop) = app.grammar_pop.clone() else { return };
     let anchor = crate::canvas::screen_rect(app, pop.a, pop.b);
@@ -185,51 +192,76 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
     };
     let (kind, title, message, fixes) = card_content(&pop);
     let col = grammar::kind_color(kind);
+    let ours = crate::readability::is_ours(kind);
     let mut act: Option<String> = None;
-    let area = egui::Area::new(egui::Id::unique("grammar-card")).order(egui::Order::Foreground).fixed_pos(pos2(anchor.min.x - 12.0, anchor.max.y + 6.0)).constrain(true);
+    let mut close = false;
+    const W: f32 = 320.0;
+    let below = anchor.min.y < 280.0;
+    let x = (anchor.center().x - 40.0).max(8.0);
+    let area = egui::Area::new(egui::Id::unique("grammar-card")).order(egui::Order::Foreground).constrain(true);
+    let area = if below { area.fixed_pos(pos2(x, anchor.max.y + 12.0)) } else { area.pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(pos2(x, anchor.min.y - 12.0)) };
     let resp = area.show(ctx, |ui| {
-        card_frame().show(ui, |ui| {
-            ui.set_width(300.0);
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        card_frame().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
+            ui.set_width(W - 32.0);
+            ui.spacing_mut().item_spacing = vec2(8.0, 10.0);
             ui.horizontal(|ui| {
                 dot(ui, col);
-                ui.label(RichText::new(grammar::kind_name(kind)).size(12.0).color(theme::TEXT_DIM()));
-                ui.label(RichText::new("·").size(12.0).color(theme::TEXT_DIM()));
-                ui.label(RichText::new(&title).size(12.0).color(theme::TEXT_DIM()));
+                ui.label(RichText::new(if ours { title.clone() } else { grammar::kind_name(kind) }).size(16.0).strong());
+                let tip = if ours { crate::readability::advice(kind).to_string() } else { format!("{title} (Harper)") };
+                ui.label(RichText::new("ⓘ").size(13.0).color(theme::TEXT_DIM())).on_hover_text(tip);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let (r, x) = ui.allocate_exact_size(vec2(26.0, 24.0), egui::Sense::click());
+                    let c = if x.hovered() { theme::TEXT() } else { theme::TEXT_DIM() };
+                    ui.painter().rect_stroke(r, 5.0, egui::Stroke::new(1.0, kn_ui::usertheme::color("control-border", theme::gray(0x58))), egui::StrokeKind::Inside);
+                    let m = r.center();
+                    for d in [vec2(4.5, 4.5), vec2(4.5, -4.5)] {
+                        ui.painter().line_segment([m - d, m + d], egui::Stroke::new(1.5, c));
+                    }
+                    if x.on_hover_text("Close").clicked() {
+                        close = true;
+                    }
+                });
             });
-            ui.label(RichText::new(&message).size(13.5));
-            if fixes.is_empty() {
-                ui.label(RichText::new(if pop.issue.is_some() { "No suggestions" } else { "No Guesses Found" }).weak());
-            } else {
+            ui.label(RichText::new(&message).size(14.0).color(if ours { theme::TEXT_DIM() } else { theme::TEXT() }));
+            if fixes.is_empty() && !ours {
+                ui.label(RichText::new(if pop.issue.is_some() { "No suggestions" } else { "No Guesses Found" }).color(theme::TEXT_DIM()));
+            }
+            if !fixes.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     for (label, a) in &fixes {
+                        // (ours: "Remove" alone, as the words are marked already)
+                        let label = if ours && label.starts_with("Remove") { "Remove" } else { label.as_str() };
                         if suggestion_button(ui, label, col).clicked() {
                             act = Some(a.clone());
                         }
                     }
                 });
             }
-            ui.separator();
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
-                let small = |ui: &mut egui::Ui, t: &str| ui.add(egui::Button::new(RichText::new(t).size(12.5).color(theme::ACCENT())).frame(false));
+                let outlined = |ui: &mut egui::Ui, t: &str| ui.add(egui::Button::new(RichText::new(t).size(13.5)).fill(egui::Color32::TRANSPARENT).stroke(egui::Stroke::new(1.0, kn_ui::usertheme::color("control-border", theme::gray(0x58)))).corner_radius(6).min_size(vec2(0.0, 30.0)));
+                let link = |ui: &mut egui::Ui, t: &str| ui.add(egui::Button::new(RichText::new(t).size(12.5).color(theme::ACCENT())).frame(false));
                 match &pop.issue {
                     Some(i) => {
-                        if small(ui, "Ignore").clicked() {
+                        if outlined(ui, "Ignore").clicked() {
                             act = Some(format!("gignore:{}", i.ignore_key(&pop.para)));
                         }
-                        if small(ui, "Ignore Rule").on_hover_text(format!("Turn off “{title}” (Settings > Grammar)")).clicked() {
+                        if ours {
+                            if link(ui, "Hide These Highlights").on_hover_text(format!("Hide every “{title}” highlight (the eye in its card shows them again)")).clicked() {
+                                act = Some(format!("grule:{}", i.rule));
+                            }
+                        } else if link(ui, "Ignore Rule").on_hover_text(format!("Turn off “{title}” (Settings > Grammar)")).clicked() {
                             act = Some(format!("grule:{}", i.rule));
                         }
-                        if i.tone == Tone::Spelling && small(ui, "Add to Dictionary").clicked() {
+                        if i.tone == Tone::Spelling && !ours && link(ui, "Add to Dictionary").clicked() {
                             act = Some(format!("learn:{}", pop.word));
                         }
                     }
                     None => {
-                        if small(ui, "Ignore").clicked() {
+                        if outlined(ui, "Ignore").clicked() {
                             act = Some(format!("ignore:{}", pop.word));
                         }
-                        if small(ui, "Add to Dictionary").clicked() {
+                        if link(ui, "Add to Dictionary").clicked() {
                             act = Some(format!("learn:{}", pop.word));
                         }
                     }
@@ -237,14 +269,20 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
             });
         });
     });
-    pop.age += 1;
+    // the point at the words
     let card = resp.response.rect;
+    let tip_x = anchor.center().x.clamp(card.min.x + 18.0, card.max.x - 18.0);
+    let (base, tip) = if below { (card.min.y + 1.0, card.min.y - 8.0) } else { (card.max.y - 1.0, card.max.y + 8.0) };
+    let p = ctx.layer_painter(resp.response.layer_id);
+    let fill = kn_ui::usertheme::color("panel-bg", theme::PANEL_BG());
+    p.add(egui::Shape::convex_polygon(vec![pos2(tip_x - 9.0, base), pos2(tip_x + 9.0, base), pos2(tip_x, tip)], fill, egui::Stroke::NONE));
+    pop.age += 1;
     let (pressed, at, esc) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.interact_pos(), i.key_pressed(egui::Key::Escape)));
     app.grammar_pop = Some(pop.clone());
     if let Some(a) = act {
         crate::menus::menu_action(app, ctx, &a);
         app.grammar_pop = None;
-    } else if esc || (pressed && pop.age > 1 && at.is_some_and(|p| !card.contains(p))) {
+    } else if close || esc || (pressed && pop.age > 1 && at.is_some_and(|p| !card.contains(p))) {
         app.grammar_pop = None;
     }
 }
