@@ -30,6 +30,8 @@ web-time = "1.1"
 kn-ui = { path = "../../../keynote-linux/crates/kn-ui", features = ["sync"] }
 eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts", "clipboard"] }
 winit = { version = "0.30.13", default-features = false, features = ["wayland-csd-adwaita"] }
+# grammar, style and spelling checks (Edit > Spelling and Grammar), offline; Apache-2.0
+harper-core = { version = "3.2.0", default-features = false, features = ["concurrent"] }
 
 [build-dependencies]
 winresource = "0.1.34"

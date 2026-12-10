@@ -241,7 +241,7 @@ const IMPLEMENTED: &[&str] = &[
     "Track Changes", "Accept Change", "Reject Change", "Remove Highlights and Comments",
     "Find > Find…", "Find > Find Next", "Find > Find Previous", "Find > Hide Find Panel", "Find > Use Selection for Find", "Find > Use Selection for Replace", "Find > Jump to Selection",
     "Spelling and Grammar > Show Spelling and Grammar", "Spelling and Grammar > Check Document Now", "Spelling and Grammar > Check Spelling While Typing",
-    "Spelling and Grammar > Check Grammar With Spelling", "Spelling and Grammar > Correct Spelling Automatically",
+    "Spelling and Grammar > Check Grammar While Typing", "Spelling and Grammar > Correct Spelling Automatically",
     "Substitutions > Smart Quotes", "Substitutions > Smart Dashes", "Substitutions > Text Replacement",
     "Transformations > Make Upper Case", "Transformations > Make Lower Case", "Transformations > Capitalize",
     "Page Break", "Line Break", "Section Break", "Column Break", "Page Number", "Page Count", "Date & Time", "Table of Contents > Document", "Table of Contents > Section", "Footnote",
@@ -459,7 +459,7 @@ fn checked(app: &App, name: &str) -> Option<bool> {
         "Substitutions > Smart Dashes" => st.smart_dashes,
         "Substitutions > Text Replacement" => st.text_replacement,
         "Spelling and Grammar > Check Spelling While Typing" => st.spell_check,
-        "Spelling and Grammar > Check Grammar With Spelling" => st.grammar,
+        "Spelling and Grammar > Check Grammar While Typing" => st.grammar,
         "Spelling and Grammar > Correct Spelling Automatically" => st.autocorrect,
         "Inspector > Format" => app.inspector && app.insp_mode == InspMode::Format,
         "Inspector > Document Setup" => app.inspector && app.insp_mode == InspMode::Document,
@@ -1280,7 +1280,7 @@ pub fn run(app: &mut App, ctx: &egui::Context, name: &str) {
             app.settings.spell_check = !app.settings.spell_check;
             app.settings.save();
         }
-        "Spelling and Grammar > Check Grammar With Spelling" => {
+        "Spelling and Grammar > Check Grammar While Typing" => {
             app.settings.grammar = !app.settings.grammar;
             app.settings.save();
         }
@@ -1926,8 +1926,15 @@ pub fn menu_action(app: &mut App, ctx: &egui::Context, action: &str) {
                 crate::text::replace_selection(app, w, "Spelling", false);
             }
         }
-        "learn" => kn_ui::spell::learn(rest),
-        "ignore" => kn_ui::spell::ignore(rest),
+        "learn" => {
+            kn_ui::spell::learn(rest);
+            app.canvas.forget_spelling();
+        }
+        "ignore" => {
+            kn_ui::spell::ignore(rest);
+            app.canvas.forget_spelling();
+        }
+        "gfix" | "gignore" | "grule" => crate::grammar_ui::action(app, kind, rest),
         "page" => {
             let at = app.current_page();
             if rest == "add" {
@@ -2071,6 +2078,18 @@ pub fn context_items(app: &App) -> Vec<MItem> {
             }
             v.push(MItem::act("Learn Spelling", format!("learn:{word}")));
             v.push(MItem::act("Ignore Spelling", format!("ignore:{word}")));
+            v.push(MItem::Sep);
+        } else if let Some(pop) = crate::grammar_ui::issue_at(app, c) {
+            // a grammar or style mark: what's wrong, its fixes, Ignore / Ignore Rule
+            let (_, title, message, fixes) = crate::grammar_ui::card_content(&pop);
+            v.push(MItem::Note(format!("{title}: {message}")));
+            for (label, action) in fixes.into_iter().take(5) {
+                v.push(MItem::Cmd { label, action, enabled: true, bold: true, checked: false });
+            }
+            if let Some(i) = &pop.issue {
+                v.push(MItem::act("Ignore", format!("gignore:{}", i.ignore_key(&pop.para))));
+                v.push(MItem::act("Ignore Rule", format!("grule:{}", i.rule)));
+            }
             v.push(MItem::Sep);
         }
         cmds(&mut v, &[("Cut", "Cut"), ("Copy", "Copy"), ("Paste", "Paste"), ("Paste and Match Style", "Paste and Match Style")]);

@@ -351,7 +351,6 @@ pub fn set(app: &mut App, ctx: &egui::Context, key: &str, v: &Value) {
             _ => crate::media::web_close(),
         },
         "spelling" => {
-            let word = app.spelling.as_ref().map(|s| s.word.clone()).unwrap_or_default();
             match button {
                 "pick" => {
                     if let Some(s) = app.spelling.as_mut() {
@@ -360,14 +359,10 @@ pub fn set(app: &mut App, ctx: &egui::Context, key: &str, v: &Value) {
                 }
                 "change" => crate::spelling::change(app),
                 "next" => crate::spelling::find_next(app),
-                "ignore" => {
-                    kn_ui::spell::ignore(&word);
-                    crate::spelling::find_next(app);
-                }
-                "learn" => {
-                    kn_ui::spell::learn(&word);
-                    crate::spelling::find_next(app);
-                }
+                "ignore" => crate::spelling::ignore(app),
+                "learn" => crate::spelling::learn(app),
+                "rule" => crate::spelling::ignore_rule(app),
+                "previous" => crate::spelling::previous(app),
                 _ => app.spelling = None,
             }
         }

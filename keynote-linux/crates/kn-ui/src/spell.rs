@@ -34,19 +34,51 @@ fn known(word: &str) -> bool {
     set.contains(word)
 }
 
+/// Bumped whenever the learned words change (Letters' grammar checker takes them too).
+static WORDS_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+pub fn words_version() -> u64 {
+    WORDS_VERSION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The learned words, sorted.
+pub fn words() -> Vec<String> {
+    let _ = known("");
+    let mut v: Vec<String> = KNOWN.lock().ok().and_then(|k| k.as_ref().map(|s| s.iter().cloned().collect())).unwrap_or_default();
+    v.sort_by_key(|w| w.to_lowercase());
+    v
+}
+
+fn save_words(set: &std::collections::HashSet<String>) {
+    WORDS_VERSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Some(p) = words_path() {
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let mut all: Vec<&String> = set.iter().collect();
+        all.sort();
+        let _ = std::fs::write(p, all.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n"));
+    }
+}
+
 /// Learn Spelling: never flag this word again.
 pub fn learn(word: &str) {
     let _ = known(word);
     if let Ok(mut k) = KNOWN.lock() {
         if let Some(set) = k.as_mut() {
             set.insert(word.to_string());
-            if let Some(p) = words_path() {
-                if let Some(d) = p.parent() {
-                    let _ = std::fs::create_dir_all(d);
-                }
-                let mut all: Vec<&String> = set.iter().collect();
-                all.sort();
-                let _ = std::fs::write(p, all.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n"));
+            save_words(set);
+        }
+    }
+}
+
+/// Unlearn a word (the settings' dictionary list).
+pub fn forget(word: &str) {
+    let _ = known(word);
+    if let Ok(mut k) = KNOWN.lock() {
+        if let Some(set) = k.as_mut() {
+            if set.remove(word) {
+                save_words(set);
             }
         }
     }

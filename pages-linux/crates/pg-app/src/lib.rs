@@ -24,6 +24,8 @@ mod editing;
 mod fileops;
 mod find;
 mod fonts;
+mod grammar;
+mod grammar_ui;
 mod hfnumber;
 mod imageadj;
 mod listcap;

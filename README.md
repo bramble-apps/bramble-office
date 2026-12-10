@@ -291,6 +291,8 @@ aren't part of this repository, so those tests are reported as *ignored* here. E
 - Fonts: Carlito and Caladea (SIL Open Font License, `keynote-linux/crates/kn-render/fonts`) and DejaVu Sans
   (`keynote-linux/crates/kn-ui/data`).
 - Patched copies of winit and smithay-client-toolkit (MIT / Apache-2.0, `keynote-linux/vendor`).
+- Grammar checking in Letters: [Harper](https://github.com/Automattic/harper) by Automattic (`harper-core`,
+  Apache-2.0, `LICENSES/Apache-2.0.txt`). It runs on your computer; nothing you write is sent anywhere.
 
 ## Licence
 

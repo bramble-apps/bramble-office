@@ -41,7 +41,12 @@ pub struct Settings {
     /// Edit > Substitutions > Text Replacement, and Spelling and Grammar's switches.
     pub text_replacement: bool,
     pub spell_check: bool,
+    /// Check Grammar While Typing (Harper, grammar.rs).
     pub grammar: bool,
+    /// Settings > Grammar > English: an index into grammar::DIALECTS (0: the system's).
+    pub grammar_dialect: u8,
+    /// Harper rules switched away from its defaults ("Rule=0,Other=1").
+    pub grammar_rules: String,
     pub autocorrect: bool,
     /// Settings > General > For New Documents: show the template chooser.
     pub show_chooser: bool,
@@ -93,7 +98,9 @@ impl Default for Settings {
             saved_colors: String::new(),
             text_replacement: true,
             spell_check: true,
-            grammar: false,
+            grammar: true,
+            grammar_dialect: 0,
+            grammar_rules: String::new(),
             autocorrect: false,
             show_chooser: true,
             default_font: String::new(),
@@ -183,7 +190,10 @@ impl Settings {
                 "saved_colors" => s.saved_colors = v.to_string(),
                 "text_replacement" => s.text_replacement = on,
                 "spell_check" => s.spell_check = on,
-                "grammar" => s.grammar = on,
+                // (Harper: a new key, so the older switch that did nothing doesn't turn it off)
+                "grammar_typing" => s.grammar = on,
+                "grammar_dialect" => s.grammar_dialect = v.parse().unwrap_or(0).min(5),
+                "grammar_rules" => s.grammar_rules = v.to_string(),
                 "autocorrect" => s.autocorrect = on,
                 "toolbar_items" => s.toolbar_items = v.to_string(),
                 "show_chooser" => s.show_chooser = on,
@@ -217,8 +227,8 @@ impl Settings {
     /// The settings file's text.
     pub fn to_text(&self) -> String {
         format!(
-            "show_size_while_moving={}\nautocomplete_cells={}\nformula_suggestions={}\nauthor={}\ndefault_zoom={}\nruler_units={}\nguides_center={}\nguides_edges={}\nguides_spacing={}\nguides_sizing={}\nsmart_quotes={}\nsmart_dashes={}\ncapitalize={}\nauthor_color={}\nsaved_colors={}\ntext_replacement={}\nspell_check={}\ngrammar={}\nautocorrect={}\ntoolbar_items={}\ntoolbar_mode={}\nshow_chooser={}\ndefault_font={}\ndefault_font_size={}\ndetect_lists={}\nui_scale={}\nui_layout={}\n",
-            self.show_size_while_moving, self.autocomplete_cells, self.formula_suggestions, self.author, fit_key(self.default_fit).map(str::to_string).unwrap_or_else(|| self.default_zoom.to_string()), self.ruler_units, self.guides_center, self.guides_edges, self.guides_spacing, self.guides_sizing, self.smart_quotes, self.smart_dashes, self.capitalize, self.author_color, self.saved_colors, self.text_replacement, self.spell_check, self.grammar, self.autocorrect, self.toolbar_items, self.toolbar_mode, self.show_chooser, self.default_font, self.default_font_size, self.detect_lists, self.ui_scale, self.ui_layout
+            "show_size_while_moving={}\nautocomplete_cells={}\nformula_suggestions={}\nauthor={}\ndefault_zoom={}\nruler_units={}\nguides_center={}\nguides_edges={}\nguides_spacing={}\nguides_sizing={}\nsmart_quotes={}\nsmart_dashes={}\ncapitalize={}\nauthor_color={}\nsaved_colors={}\ntext_replacement={}\nspell_check={}\ngrammar_typing={}\ngrammar_dialect={}\ngrammar_rules={}\nautocorrect={}\ntoolbar_items={}\ntoolbar_mode={}\nshow_chooser={}\ndefault_font={}\ndefault_font_size={}\ndetect_lists={}\nui_scale={}\nui_layout={}\n",
+            self.show_size_while_moving, self.autocomplete_cells, self.formula_suggestions, self.author, fit_key(self.default_fit).map(str::to_string).unwrap_or_else(|| self.default_zoom.to_string()), self.ruler_units, self.guides_center, self.guides_edges, self.guides_spacing, self.guides_sizing, self.smart_quotes, self.smart_dashes, self.capitalize, self.author_color, self.saved_colors, self.text_replacement, self.spell_check, self.grammar, self.grammar_dialect, self.grammar_rules, self.autocorrect, self.toolbar_items, self.toolbar_mode, self.show_chooser, self.default_font, self.default_font_size, self.detect_lists, self.ui_scale, self.ui_layout
         )
     }
 }
@@ -289,7 +299,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     // (always inside the window, scrolling when taller: small windows and phones)
     kn_ui::fitted_window(ctx, "Settings", &mut open, 520.0, |ui| {
         ui.horizontal(|ui| {
-            for (i, name) in ["General", "Rulers", "Auto-Correction", #[cfg(not(target_arch = "wasm32"))] "Sync"].iter().enumerate() {
+            for (i, name) in ["General", "Rulers", "Auto-Correction", "Grammar", #[cfg(not(target_arch = "wasm32"))] "Sync"].iter().enumerate() {
                 if ui.selectable_label(tab == i, RichText::new(*name).size(13.0)).clicked() {
                     tab = i;
                 }
@@ -435,8 +445,9 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                     ui.end_row();
                 });
             }
+            3 => crate::grammar_ui::settings_tab(ui, s),
             #[cfg(not(target_arch = "wasm32"))]
-            3 => app.sync.settings_ui(ui),
+            4 => app.sync.settings_ui(ui),
             _ => {
                 kn_ui::settings_grid(ui, "settings-autocorrect", [16.0, 8.0], |ui| {
                     ui.label("Formatting:");
@@ -451,7 +462,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                     ui.label("Spelling:");
                     ui.vertical(|ui| {
                         theme::checkbox(ui, &mut s.spell_check, "Check spelling while typing");
-                        theme::checkbox(ui, &mut s.grammar, "Check grammar with spelling");
+                        theme::checkbox(ui, &mut s.grammar, "Check grammar while typing");
                         theme::checkbox(ui, &mut s.autocorrect, "Correct spelling automatically");
                     });
                     ui.end_row();

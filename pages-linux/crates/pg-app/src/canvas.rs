@@ -147,8 +147,14 @@ pub struct Canvas {
     pub follow_caret: bool,
     /// Spelling: paragraph text -> misspelled byte ranges.
     spell_cache: HashMap<u64, Vec<(usize, usize)>>,
-    /// Spelling dots of each paragraph for one layout: (layout, para -> (word, page, rect)).
-    spell_rects: ((u64, u64), HashMap<usize, Vec<((usize, usize), usize, Rect)>>),
+    /// Spelling and grammar dots of each paragraph for one layout and one set of answers:
+    /// ((layout, grammar generation), para -> (mark, page, rect)).
+    spell_rects: ((u64, u64, u64), HashMap<usize, Vec<(Mark, usize, Rect)>>),
+    /// The marks drawn this frame (screen rects), for a click on one (grammar_ui::popover).
+    pub marks: Vec<(Rect, Mark)>,
+    /// When the text last changed (app.version, seconds): the caret's paragraph is checked for
+    /// grammar once typing pauses.
+    edited: (u64, f64),
     /// Trackpad glide (screen points / second) after the fingers lift, and when they last moved
     /// / when the system last sent its own momentum events (then it glides by itself).
     kinetic: Vec2,
@@ -160,6 +166,14 @@ pub struct Canvas {
     wheel_pending: Vec2,
     /// The scrollbar thumb being dragged: (pointer y, scroll y) at the start.
     sb_drag: Option<(f32, f32)>,
+}
+
+impl Canvas {
+    /// Learned or ignored words: the spelling marks are worked out again.
+    pub fn forget_spelling(&mut self) {
+        self.spell_cache.clear();
+        self.spell_rects.0 = (u64::MAX, 0, 0);
+    }
 }
 
 impl Default for Canvas {
@@ -188,7 +202,9 @@ impl Default for Canvas {
             blink: 0.0,
             follow_caret: false,
             spell_cache: HashMap::new(),
-            spell_rects: ((u64::MAX, 0), HashMap::new()),
+            spell_rects: ((u64::MAX, 0, 0), HashMap::new()),
+            marks: Vec::new(),
+            edited: (0, 0.0),
             kinetic: Vec2::ZERO,
             last_finger: -1.0,
             os_momentum: -1.0,
@@ -1105,13 +1121,30 @@ fn paint_overlay(app: &mut App, ui: &egui::Ui, painter: &egui::Painter) {
             }
         }
     }
-    // misspellings in the body (red dots), visible lines only
-    if app.settings.spell_check {
-        if app.canvas.spell_rects.0 != app.layout_for {
-            app.canvas.spell_rects = (app.layout_for, HashMap::new());
+    // misspellings (red dots) and grammar (green) and style (blue) in the body, visible lines only
+    app.canvas.marks.clear();
+    let grammar_on = app.settings.grammar && cfg!(not(target_arch = "wasm32"));
+    if app.settings.spell_check || grammar_on {
+        let now = ui.input(|i| i.time);
+        if app.canvas.edited.0 != app.version {
+            app.canvas.edited = (app.version, now);
+        }
+        // (the paragraph being typed in waits for a pause)
+        let settled = now - app.canvas.edited.1 > GRAMMAR_PAUSE;
+        if !settled {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(GRAMMAR_PAUSE - (now - app.canvas.edited.1) + 0.02));
+        }
+        let rkey = (app.layout_for.0, app.layout_for.1, if grammar_on { crate::grammar::generation() } else { 0 });
+        if app.canvas.spell_rects.0 != rkey {
+            app.canvas.spell_rects = (rkey, HashMap::new());
         }
         if let Some(body) = &l.body {
             let visible = Rect::from_min_size(app.canvas.scroll.to_pos2(), app.canvas.size / zoom);
+            let caret = match app.cursor {
+                Some(Cursor { owner: Owner::Body, caret, .. }) => Some(body.to_shown(caret)),
+                _ => None,
+            };
+            let caret_para = caret.map(|c| body.para_at(c));
             for pi in 0..l.page_count() {
                 let pr = page_rect(&app.canvas, &l, pi);
                 if !pr.intersects(visible) {
@@ -1127,37 +1160,36 @@ fn paint_overlay(app: &mut App, ui: &egui::Ui, painter: &egui::Painter) {
                     }
                     let p = &body.tb.paragraphs[line.para];
                     let text = &body.tb.text[p.start..p.end];
-                    let mut h = std::collections::hash_map::DefaultHasher::new();
-                    text.hash(&mut h);
-                    let key = h.finish();
-                    let bad = app.canvas.spell_cache.entry(key).or_insert_with(|| kn_ui::spell::misspelled(text)).clone();
-                    // the word being typed isn't marked yet
-                    let caret = match app.cursor {
-                        Some(Cursor { owner: Owner::Body, caret, .. }) => Some(body.to_shown(caret)),
-                        _ => None,
-                    };
-                    // where each word is (kept until the layout changes)
-                    let rects = app.canvas.spell_rects.1.entry(line.para).or_insert_with(|| {
-                        bad.iter().flat_map(|(a, b)| {
-                            let (a, b) = (p.start + a, p.start + b);
-                            range_rects(&l, a, b).into_iter().map(move |(qi, r)| ((a, b), qi, r))
-                        }).collect()
-                    }).clone();
-                    for ((a, b), qi, r) in rects {
-                        if caret.is_some_and(|c| c >= a && c <= b) || qi != pi {
-                            continue;
-                        }
-                        {
-                            let y = app.canvas.page_to_screen(&l, qi, pos2(0.0, r.max.y - 1.5)).y;
-                            let x0 = app.canvas.page_to_screen(&l, qi, pos2(r.min.x, 0.0)).x;
-                            let x1 = app.canvas.page_to_screen(&l, qi, pos2(r.max.x, 0.0)).x;
-                            let mut x = x0;
-                            while x < x1 {
-                                painter.circle_filled(pos2(x, y), 1.1 * zoom.clamp(0.8, 1.6), Color32::from_rgb(0xe0, 0x30, 0x30));
-                                x += 3.5 * zoom.clamp(0.8, 1.6);
+                    let typing = caret_para == Some(line.para) && !settled;
+                    if !app.canvas.spell_rects.1.contains_key(&line.para) {
+                        let mut h = std::collections::hash_map::DefaultHasher::new();
+                        text.hash(&mut h);
+                        let key = h.finish();
+                        let bad = if app.settings.spell_check { app.canvas.spell_cache.entry(key).or_insert_with(|| kn_ui::spell::misspelled(text)).clone() } else { Vec::new() };
+                        let found = if grammar_on && !typing { crate::grammar::issues(text, true) } else { None };
+                        let mut marks: Vec<Mark> = bad.iter().map(|&(a, b)| Mark { a: p.start + a, b: p.start + b, para: line.para, issue: None }).collect();
+                        if let Some(found) = &found {
+                            for i in found.iter() {
+                                // (a word the spell checker marks already isn't marked twice)
+                                if bad.iter().any(|&(a, b)| a < i.end.max(i.start + 1) && i.start < b) {
+                                    continue;
+                                }
+                                marks.push(Mark { a: p.start + i.start, b: p.start + i.end, para: line.para, issue: Some(i.clone()) });
                             }
                         }
+                        let rects: Vec<(Mark, usize, Rect)> = marks.into_iter().flat_map(|m| mark_rects(&l, &m).into_iter().map(move |(qi, r)| (m.clone(), qi, r))).collect();
+                        // (kept once the paragraph's grammar is known, or when it isn't asked for;
+                        // meanwhile its spelling alone)
+                        if found.is_none() && grammar_on {
+                            draw_marks(app, &l, painter, pi, caret, &rects, zoom);
+                            continue;
+                        }
+                        app.canvas.spell_rects.1.insert(line.para, rects);
                     }
+                    let rects = app.canvas.spell_rects.1.get(&line.para).cloned().unwrap_or_default();
+                    // (typing in it: only the spelling of the words already there)
+                    let rects: Vec<_> = if typing { rects.into_iter().filter(|r| r.0.issue.is_none()).collect() } else { rects };
+                    draw_marks(app, &l, painter, pi, caret, &rects, zoom);
                 }
             }
             if app.canvas.spell_cache.len() > 4000 {
@@ -1354,6 +1386,67 @@ fn draw_live_object(app: &mut App, ui: &egui::Ui, painter: &egui::Painter, l: &L
 }
 
 /// Rectangles (page, rect in page points) covering shown body range a..b.
+/// Seconds without typing before the caret's paragraph is checked for grammar.
+const GRAMMAR_PAUSE: f64 = 0.6;
+
+/// A spelling or grammar mark in the body (shown bytes).
+#[derive(Clone, Debug)]
+pub struct Mark {
+    pub a: usize,
+    pub b: usize,
+    pub para: usize,
+    /// Harper's issue (None: a misspelled word).
+    pub issue: Option<crate::grammar::Issue>,
+}
+
+impl Mark {
+    pub fn tone(&self) -> crate::grammar::Tone {
+        self.issue.as_ref().map(|i| i.tone).unwrap_or(crate::grammar::Tone::Spelling)
+    }
+}
+
+/// Where a mark is underlined (an insertion: under the word before it).
+fn mark_rects(l: &Layout, m: &Mark) -> Vec<(usize, Rect)> {
+    if m.b > m.a {
+        return range_rects(l, m.a, m.b);
+    }
+    let Some(body) = &l.body else { return Vec::new() };
+    let text = &body.tb.text;
+    let a = text[..m.a].trim_end().rfind(|c: char| c.is_whitespace()).map(|i| i + 1).unwrap_or(0).max(body.tb.paragraphs.get(m.para).map(|p| p.start).unwrap_or(0));
+    range_rects(l, a.min(m.a), m.a)
+}
+
+/// The dotted underlines of `rects` on page `pi` (the spell checker's dots, in the mark's colour),
+/// remembered for a click on them. The word the caret is in isn't marked yet.
+fn draw_marks(app: &mut App, l: &Layout, painter: &egui::Painter, pi: usize, caret: Option<usize>, rects: &[(Mark, usize, Rect)], zoom: f32) {
+    for (m, qi, r) in rects {
+        if *qi != pi || (m.issue.is_none() && caret.is_some_and(|c| c >= m.a && c <= m.b)) {
+            continue;
+        }
+        let y = app.canvas.page_to_screen(l, *qi, pos2(0.0, r.max.y - 1.5)).y;
+        let x0 = app.canvas.page_to_screen(l, *qi, pos2(r.min.x, 0.0)).x;
+        let x1 = app.canvas.page_to_screen(l, *qi, pos2(r.max.x, 0.0)).x;
+        let k = zoom.clamp(0.8, 1.6);
+        let col = m.tone().color();
+        let mut x = x0;
+        while x < x1 {
+            painter.circle_filled(pos2(x, y), 1.1 * k, col);
+            x += 3.5 * k;
+        }
+        let top = app.canvas.page_to_screen(l, *qi, r.min);
+        app.canvas.marks.push((Rect::from_min_max(top, pos2(x1, y + 2.0)), m.clone()));
+    }
+}
+
+/// A body range's rect on screen (the first line of it), for a popover under it.
+pub fn screen_rect(app: &App, a: usize, b: usize) -> Option<Rect> {
+    let l = app.layout.as_ref()?;
+    let body = l.body.as_ref()?;
+    let (sa, sb) = (body.to_shown(a), body.to_shown(b));
+    let (pi, r) = if sb > sa { range_rects(l, sa, sb).into_iter().next()? } else { range_rects(l, sa.saturating_sub(1), sa).into_iter().next()? };
+    Some(Rect::from_min_max(app.canvas.page_to_screen(l, pi, r.min), app.canvas.page_to_screen(l, pi, r.max)))
+}
+
 pub fn range_rects(l: &Layout, a: usize, b: usize) -> Vec<(usize, Rect)> {
     let mut out = Vec::new();
     if a >= b {
@@ -1717,6 +1810,18 @@ fn interact(app: &mut App, ui: &egui::Ui, resp: &egui::Response) {
     let down = ctx.input(|i| i.pointer.primary_down());
     if pointer(app, &PointerIn { pressed, released, down, secondary, pos, mods, time: now, in_canvas }) {
         ctx.request_repaint();
+    }
+    // a click on a marked word: its suggestions (grammar_ui::popover)
+    if released && in_canvas && !mods.shift && app.canvas.clicks.2 == 1 && app.cursor.is_some_and(|c| c.owner == Owner::Body && c.is_empty()) {
+        // (where the press was: canvas.clicks)
+        if let (Some(p), o) = (pos, app.canvas.clicks.1) {
+            if p.distance(o) < 4.0 {
+                let hit = app.canvas.marks.iter().find(|(r, _)| r.expand2(vec2(1.0, 2.0)).contains(p)).map(|m| m.1.clone());
+                if let Some(m) = hit {
+                    crate::grammar_ui::open(app, &m);
+                }
+            }
+        }
     }
     resp.context_menu(|ui| crate::menus::context_menu(app, ui));
     let Some(l) = app.layout.take() else { return };

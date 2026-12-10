@@ -232,6 +232,8 @@ pub struct App {
     pub colors_pick: Color32,
     pub color_state: kn_ui::colors::ColorPanelState,
     pub spelling: Option<crate::spelling::Spelling>,
+    /// The card of a clicked spelling or grammar mark (grammar_ui).
+    pub grammar_pop: Option<crate::grammar_ui::Pop>,
     pub show_versions: bool,
     pub show_fonts: bool,
     pub font_query: String,
@@ -361,6 +363,7 @@ impl App {
             colors_pick: Color32::from_rgb(0xf7, 0xa2, 0x3e),
             color_state: Default::default(),
             spelling: None,
+            grammar_pop: None,
             show_versions: false,
             show_fonts: false,
             font_query: String::new(),
@@ -1224,7 +1227,9 @@ impl App {
             }
             crate::menus::run(self, ctx, &c);
         }
-        if n > 20 && settled && self.script.is_empty() && !self.hub.busy() {
+        // (and the grammar checker done with what is in view)
+        let grammar_busy = self.settings.grammar && crate::grammar::pending() > 0 && n < 600;
+        if n > 20 && settled && self.script.is_empty() && !self.hub.busy() && !grammar_busy {
             if let Some(p) = std::env::var_os("CS_SAVE") {
                 self.save_to(Path::new(&p));
                 eprintln!("saved to {}", Path::new(&p).display());
@@ -1238,6 +1243,12 @@ impl App {
             }
             if std::env::var_os("CS_LINES").is_some() {
                 crate::canvas::dump_lines(self);
+            }
+            // the spelling and grammar marks on screen (window points), to click one
+            if std::env::var_os("CS_MARKS").is_some() {
+                for (r, m) in &self.canvas.marks {
+                    eprintln!("mark {:.0} {:.0} {:.0} {:.0} {:?} {:?}", r.min.x, r.min.y, r.max.x, r.max.y, m.tone(), m.issue.as_ref().map(|i| i.rule.as_str()));
+                }
             }
             if let Some(w) = &self.wb {
                 if std::env::var_os("CS_DUMP").is_some() {
@@ -1481,6 +1492,8 @@ impl App {
                 ui.label("A word processor and page-layout app that reads and writes Pages (.pages) documents.");
                 ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
                 ui.label("Looks and settings follow Keydeck and Values.");
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new("Grammar checking: Harper by Automattic (Apache License 2.0), github.com/Automattic/harper").small().weak());
             });
         }
     }
@@ -1649,7 +1662,9 @@ impl App {
         crate::dialogs::windows(self, &ctx);
         crate::toolbar::sheet(self, &ctx);
         crate::toolbar::drag_overlay(self, &ctx);
+        crate::grammar_ui::sync(self, &ctx);
         crate::spelling::window(self, &ctx);
+        crate::grammar_ui::popover(self, &ctx);
         crate::fileops::versions_window(self, &ctx);
         crate::fonts::fonts_window(self, &ctx);
         crate::fonts::replace_window(self, &ctx);
