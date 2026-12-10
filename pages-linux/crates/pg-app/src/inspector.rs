@@ -13,7 +13,7 @@ pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
     // Format > Grammar: the Problems pane (Spelling and Grammar's), beside the Text tab
     if app.insp_mode == InspMode::Problems {
         let mut cur = 1;
-        crate::objinsp::tabs(ui, &["Text", "Grammar"], &mut cur);
+        crate::objinsp::tabs(ui, &["Text", "Review"], &mut cur);
         if cur == 0 {
             app.insp_mode = InspMode::Format;
             return;
@@ -52,7 +52,7 @@ pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
             return;
         }
         let mut cur = 0;
-        crate::objinsp::tabs(ui, &["Text", "Grammar"], &mut cur);
+        crate::objinsp::tabs(ui, &["Text", "Review"], &mut cur);
         if cur == 1 {
             app.insp_mode = InspMode::Problems;
             return;

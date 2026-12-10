@@ -129,6 +129,8 @@ pub struct Canvas {
     pub open_fit_width: bool,
     pub fit: Fit,
     pub tiles: Tiles,
+    /// The canvas on screen (last frame): cards of marks stay inside it.
+    pub view: Rect,
     /// Slots behind each page's text (painted later with Readability's tints) and the tints.
     pub under: Vec<(usize, egui::layers::ShapeIdx)>,
     pub under_fills: Vec<(usize, egui::Shape)>,
@@ -195,6 +197,7 @@ impl Default for Canvas {
             open_fit_width: false,
             fit: Fit::None,
             tiles: Tiles::default(),
+            view: Rect::NOTHING,
             under: Vec::new(),
             under_fills: Vec::new(),
             editing: None,
@@ -752,6 +755,7 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) -> bool {
     // keep the scroll inside the document
     settle(app);
     let painter = ui.painter_at(rect);
+    app.canvas.view = rect;
     let settled = paint_pages(app, ui, &painter, rect);
     paint_toolbar_band(app, ui);
     paint_overlay(app, ui, &painter);
@@ -1512,6 +1516,15 @@ fn fill_of(kind: &str) -> egui::Color32 {
         _ => (0x8c, 0xd2, 0xf5),
     };
     egui::Color32::from_rgb(r, g, b)
+}
+
+/// A body range's lines on screen.
+pub fn screen_rects(app: &App, a: usize, b: usize) -> Vec<Rect> {
+    let Some(l) = app.layout.as_ref() else { return Vec::new() };
+    let Some(body) = l.body.as_ref() else { return Vec::new() };
+    let (sa, sb) = (body.to_shown(a), body.to_shown(b));
+    let rs = if sb > sa { range_rects(l, sa, sb) } else { range_rects(l, sa.saturating_sub(1), sa) };
+    rs.into_iter().map(|(pi, r)| Rect::from_min_max(app.canvas.page_to_screen(l, pi, r.min), app.canvas.page_to_screen(l, pi, r.max))).collect()
 }
 
 /// A body range's rect on screen (the first line of it), for a popover under it.

@@ -148,6 +148,36 @@ pub fn card_frame() -> egui::Frame {
         .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(90) })
 }
 
+/// A plain button with an outline, drawn here (one size; hover only lightens it).
+pub fn outline_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let font = egui::FontId::proportional(13.5);
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font, theme::TEXT());
+    let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 28.0, 30.0), egui::Sense::click());
+    let fill = if resp.is_pointer_button_down_on() {
+        theme::TEXT().gamma_multiply(0.16)
+    } else if resp.hovered() {
+        theme::TEXT().gamma_multiply(0.09)
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect(r, 6.0, fill, egui::Stroke::new(1.0, kn_ui::usertheme::color("control-border", theme::gray(0x58))), egui::StrokeKind::Inside);
+    ui.painter().galley(r.center() - galley.size() / 2.0, galley, theme::TEXT());
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A link in the accent colour, drawn here (one size; hover underlines it).
+pub fn link_button(ui: &mut egui::Ui, label: &str, size: f32) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(size), theme::ACCENT());
+    let (r, resp) = ui.allocate_exact_size(galley.size() + vec2(0.0, 4.0), egui::Sense::click());
+    let at = pos2(r.min.x, r.center().y - galley.size().y / 2.0);
+    let w = galley.size();
+    ui.painter().galley(at, galley, theme::ACCENT());
+    if resp.hovered() {
+        ui.painter().line_segment([pos2(at.x, at.y + w.y), pos2(at.x + w.x, at.y + w.y)], egui::Stroke::new(1.0, theme::ACCENT()));
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// A suggestion: a tinted pill in the issue's colour.
 pub fn suggestion_button(ui: &mut egui::Ui, label: &str, c: Color32) -> egui::Response {
     // (drawn here: the theme's buttons grow and shrink on hover; this one only brightens)
@@ -185,22 +215,34 @@ pub fn card_content(pop: &Pop) -> (&'static str, String, String, Vec<(String, St
 /// title, an ⓘ and a close button, what's wrong, its fixes, then Ignore and the rule's switch.
 pub fn popover(app: &mut App, ctx: &egui::Context) {
     let Some(mut pop) = app.grammar_pop.clone() else { return };
-    let anchor = crate::canvas::screen_rect(app, pop.a, pop.b);
-    let (Some(anchor), true) = (anchor, pop.version == app.version) else {
+    let lines = crate::canvas::screen_rects(app, pop.a, pop.b);
+    let (Some(first), true) = (lines.first().copied(), pop.version == app.version) else {
         app.grammar_pop = None;
         return;
     };
+    // the marked words' bounds (a sentence over several lines: all of them)
+    let anchor = lines.iter().fold(first, |u, r| u.union(*r));
     let (kind, title, message, fixes) = card_content(&pop);
     let col = grammar::kind_color(kind);
     let ours = crate::readability::is_ours(kind);
     let mut act: Option<String> = None;
     let mut close = false;
     const W: f32 = 320.0;
-    let below = anchor.min.y < 280.0;
-    let x = (anchor.center().x - 40.0).max(8.0);
-    let area = egui::Area::new(egui::Id::unique("grammar-card")).order(egui::Order::Foreground).constrain(true);
-    let area = if below { area.fixed_pos(pos2(x, anchor.max.y + 12.0)) } else { area.pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(pos2(x, anchor.min.y - 12.0)) };
+    // inside the canvas, under the toolbar: centred on the words, above them when there's room
+    let view = app.canvas.view;
+    let top = app.toolbar_band.map(|b| b.max.y.max(view.min.y)).unwrap_or(view.min.y) + 6.0;
+    let h_key = egui::Id::unique("grammar-card-h");
+    let h: f32 = ctx.data(|d| d.get_temp(h_key)).unwrap_or(190.0);
+    let below = anchor.min.y - 14.0 - h < top;
+    let x = (anchor.center().x - W / 2.0).clamp(view.min.x + 8.0, (view.max.x - 8.0 - W).max(view.min.x + 8.0));
+    let pos = if below { pos2(x, anchor.max.y + 12.0) } else { pos2(x, anchor.min.y - 12.0 - h) };
+    // (scrolled out of sight: it fades away, and back as the words return)
+    let edge_y = if below { anchor.max.y } else { anchor.min.y };
+    let seen = edge_y > top && edge_y < view.max.y - 4.0 && anchor.max.x > view.min.x && anchor.min.x < view.max.x;
+    let alpha = ctx.animate_bool_with_time(egui::Id::unique("grammar-card-fade"), seen, 0.15);
+    let area = egui::Area::new(egui::Id::unique("grammar-card")).order(egui::Order::Foreground).fixed_pos(pos).interactable(alpha > 0.5);
     let resp = area.show(ctx, |ui| {
+        ui.multiply_opacity(alpha);
         card_frame().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
             ui.set_width(W - 32.0);
             ui.spacing_mut().item_spacing = vec2(8.0, 10.0);
@@ -239,8 +281,8 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
             }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
-                let outlined = |ui: &mut egui::Ui, t: &str| ui.add(egui::Button::new(RichText::new(t).size(13.5)).fill(egui::Color32::TRANSPARENT).stroke(egui::Stroke::new(1.0, kn_ui::usertheme::color("control-border", theme::gray(0x58)))).corner_radius(6).min_size(vec2(0.0, 30.0)));
-                let link = |ui: &mut egui::Ui, t: &str| ui.add(egui::Button::new(RichText::new(t).size(12.5).color(theme::ACCENT())).frame(false));
+                let outlined = |ui: &mut egui::Ui, t: &str| outline_button(ui, t);
+                let link = |ui: &mut egui::Ui, t: &str| link_button(ui, t, 13.0);
                 match &pop.issue {
                     Some(i) => {
                         if outlined(ui, "Ignore").clicked() {
@@ -269,20 +311,22 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
             });
         });
     });
-    // the point at the words
+    // the point at the words (at the first or last line's middle)
     let card = resp.response.rect;
-    let tip_x = anchor.center().x.clamp(card.min.x + 18.0, card.max.x - 18.0);
+    ctx.data_mut(|d| d.insert_temp(h_key, card.height()));
+    let near = if below { *lines.last().unwrap_or(&first) } else { first };
+    let tip_x = (if lines.len() > 1 { anchor.center().x } else { near.center().x }).clamp(card.min.x + 18.0, card.max.x - 18.0);
     let (base, tip) = if below { (card.min.y + 1.0, card.min.y - 8.0) } else { (card.max.y - 1.0, card.max.y + 8.0) };
     let p = ctx.layer_painter(resp.response.layer_id);
     let fill = kn_ui::usertheme::color("panel-bg", theme::PANEL_BG());
-    p.add(egui::Shape::convex_polygon(vec![pos2(tip_x - 9.0, base), pos2(tip_x + 9.0, base), pos2(tip_x, tip)], fill, egui::Stroke::NONE));
+    p.add(egui::Shape::convex_polygon(vec![pos2(tip_x - 9.0, base), pos2(tip_x + 9.0, base), pos2(tip_x, tip)], fill.gamma_multiply(alpha), egui::Stroke::NONE));
     pop.age += 1;
     let (pressed, at, esc) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.interact_pos(), i.key_pressed(egui::Key::Escape)));
     app.grammar_pop = Some(pop.clone());
     if let Some(a) = act {
         crate::menus::menu_action(app, ctx, &a);
         app.grammar_pop = None;
-    } else if close || esc || (pressed && pop.age > 1 && at.is_some_and(|p| !card.contains(p))) {
+    } else if close || esc || (pressed && pop.age > 1 && alpha > 0.5 && at.is_some_and(|p| !card.contains(p))) {
         app.grammar_pop = None;
     }
 }

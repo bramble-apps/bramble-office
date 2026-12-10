@@ -748,12 +748,12 @@ pub fn pane(app: &mut App, ui: &mut egui::Ui) {
                     if labels.is_empty() && !f.rule.as_ref().is_some_and(|r| r.0.starts_with("readability:")) {
                         ui.label(RichText::new(if f.rule.is_some() { "No suggestions" } else { "No guesses found" }).color(theme::TEXT_DIM()));
                     }
-                    if ui.add(egui::Button::new(RichText::new("Ignore").color(theme::TEXT_DIM())).frame(false)).clicked() {
+                    if crate::grammar_ui::outline_button(ui, "Ignore").clicked() {
                         act = Some("ignore");
                     }
                 });
                 ui.horizontal(|ui| {
-                    let link = |ui: &mut egui::Ui, t: &str| ui.add(egui::Button::new(RichText::new(t).size(12.0).color(theme::ACCENT())).frame(false));
+                    let link = |ui: &mut egui::Ui, t: &str| crate::grammar_ui::link_button(ui, t, 12.5);
                     if f.rule.as_ref().is_some_and(|r| r.0.starts_with("readability:")) {
                         if link(ui, "Hide These Highlights").on_hover_text(format!("Hide every “{}” highlight (the eye in its card shows them again)", f.title)).clicked() {
                             act = Some("rule");
