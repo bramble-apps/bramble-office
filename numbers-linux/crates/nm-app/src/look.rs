@@ -14,13 +14,15 @@ pub struct Look {
     pub liquid_glass: bool,
     pub translucent_panes: bool,
     pub classic_look: bool,
+    /// Reduce visual effects (kn_ui::lite).
+    pub reduce_effects: bool,
     pub system_title_bar: bool,
 }
 
 // (on macOS the system's own title bar by default, as Keydeck)
 impl Default for Look {
     fn default() -> Self {
-        Look { dark: true, color_theme: "default".into(), liquid_glass: false, translucent_panes: false, classic_look: false, system_title_bar: cfg!(target_os = "macos") }
+        Look { dark: true, color_theme: "default".into(), liquid_glass: false, translucent_panes: false, classic_look: false, reduce_effects: false, system_title_bar: cfg!(target_os = "macos") }
     }
 }
 
@@ -55,6 +57,7 @@ impl Look {
                 "liquid_glass" => l.liquid_glass = on,
                 "translucent_panes" => l.translucent_panes = on,
                 "classic_look" => l.classic_look = on,
+                "reduce_effects" => l.reduce_effects = on,
                 "system_title_bar" => l.system_title_bar = on,
                 _ => {}
             }
@@ -75,6 +78,7 @@ impl Look {
         kn_ui::glass::set_enabled(self.liquid_glass);
         kn_ui::glass::set_translucent_panes(self.translucent_panes);
         kn_ui::glass::set_classic(self.classic_look);
+        kn_ui::lite::set_reduce_effects(self.reduce_effects);
     }
 }
 

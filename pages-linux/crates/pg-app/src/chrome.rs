@@ -73,7 +73,7 @@ pub(crate) fn title_item(app: &mut App, ui: &mut egui::Ui, name_r: Rect, cy: f32
     if let Some((name, dir)) = app.doc_title.clone().as_mut() {
         let area = egui::Area::new(egui::Id::unique("doc-title-popover")).order(egui::Order::Foreground).fixed_pos(pos2(hit.min.x, hit.max.y + 6.0));
         let r = area.show(&ctx, |ui| {
-            egui::Frame::new().fill(kn_ui::usertheme::color("panel-bg", theme::gray(0x2c))).stroke(egui::Stroke::new(1.0, kn_ui::usertheme::color("control-border", theme::gray(0x48)))).corner_radius(10).inner_margin(14).shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(110) }).show(ui, |ui| {
+            egui::Frame::new().fill(kn_ui::usertheme::color("panel-bg", theme::gray(0x2c))).stroke(egui::Stroke::new(1.0, kn_ui::usertheme::color("control-border", theme::gray(0x48)))).corner_radius(10).inner_margin(14).shadow(kn_ui::lite::shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(110) })).show(ui, |ui| {
                 ui.set_width(300.0);
                 egui::Grid::new("doc-title-grid").num_columns(2).spacing([10.0, 10.0]).show(ui, |ui| {
                     ui.label("Name:");

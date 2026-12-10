@@ -406,6 +406,12 @@ pub fn apply_appearance(ctx: &egui::Context, dark: bool) {
 /// A side pane's slide in / out (Numbers, Mac N21: ~233–250 ms, ease-in-out, the canvas
 /// pushed aside as it goes).
 pub const PANE_SLIDE_S: f32 = 0.25;
+
+/// PANE_SLIDE_S, or at once with effects reduced.
+pub fn pane_slide_s() -> f32 {
+    crate::lite::time(PANE_SLIDE_S)
+}
+
 /// Before the first tooltip shows (Mac N21: ~1.6 s).
 pub const TOOLTIP_DELAY_S: f32 = 1.6;
 /// Moving on to the next button: its tip comes sooner (Mac N21: ~0.45 s).
@@ -414,7 +420,7 @@ pub const TOOLTIP_NEXT_S: f32 = 0.45;
 /// How far a pane sliding open (`open`) or shut has got: 0 shut .. 1 open, eased over
 /// [`PANE_SLIDE_S`].
 pub fn slide(ctx: &egui::Context, id: egui::Id, open: bool) -> f32 {
-    ctx.animate_bool_with_time_and_easing(id, open, PANE_SLIDE_S, egui::emath::easing::cubic_in_out)
+    ctx.animate_bool_with_time_and_easing(id, open, pane_slide_s(), egui::emath::easing::cubic_in_out)
 }
 
 /// Bold interface text (section headings, names) — egui's `strong()` only brightens.
@@ -625,7 +631,7 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     let state = *on;
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, state, "switch"));
     // its own time: the apps make popups instant (animation_time 0) but macOS switches glide
-    let k = ui.ctx().animate_bool_with_time(resp.id, *on, 0.2);
+    let k = ui.ctx().animate_bool_with_time(resp.id, *on, crate::lite::time(0.2));
     let p = ui.painter();
     let track = if *on { ACCENT() } else { gray(0x55) };
     p.rect_filled(r, 11.0, track);

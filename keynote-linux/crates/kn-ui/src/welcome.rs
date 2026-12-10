@@ -138,7 +138,9 @@ fn card(ui: &mut egui::Ui, tex: Option<&egui::TextureHandle>, draw: Option<&dyn 
     let (r, resp) = ui.allocate_exact_size(size + vec2(2.0 * CARD_PAD, 24.0 + 2.0 * CARD_PAD), Sense::click());
     let pic = Rect::from_min_size(r.min + vec2(CARD_PAD, CARD_PAD), size);
     let p = ui.painter();
-    p.add(egui::epaint::Shadow { offset: [0, 2], blur: 8, spread: 0, color: Color32::from_black_alpha(if theme::is_light() { 28 } else { 60 }) }.as_shape(pic, 6.0));
+    if !crate::lite::on() {
+        p.add(egui::epaint::Shadow { offset: [0, 2], blur: 8, spread: 0, color: Color32::from_black_alpha(if theme::is_light() { 28 } else { 60 }) }.as_shape(pic, 6.0));
+    }
     match (tex, draw) {
         (Some(t), _) => {
             // the picture fitted into the tile (letterboxed on the tile colour)
@@ -191,7 +193,9 @@ pub fn show(ui: &mut egui::Ui, spec: &Spec) -> Option<Action> {
     let cardr = Rect::from_center_size(screen.center(), vec2(w, h));
     let p = ui.painter().clone();
     // a soft shadow (a hard offset slab read as a thick grey edge in light mode)
-    p.add(egui::epaint::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(if theme::is_light() { 40 } else { 90 }) }.as_shape(cardr, 14.0));
+    if !crate::lite::on() {
+        p.add(egui::epaint::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(if theme::is_light() { 40 } else { 90 }) }.as_shape(cardr, 14.0));
+    }
     p.rect_filled(cardr, 14.0, theme::PANEL_BG());
     // (clicks on the card stay on it)
     ui.interact(cardr, egui::Id::unique(("welcome-card", spec.id)), Sense::click_and_drag());

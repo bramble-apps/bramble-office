@@ -174,8 +174,8 @@ impl Look {
     /// Write the look to Values' own file (Keydeck and the other apps keep theirs).
     pub fn save(&self) {
         let text = format!(
-            "dark={}\ncolor_theme={}\nliquid_glass={}\ntranslucent_panes={}\nclassic_look={}\nsystem_title_bar={}\n",
-            self.dark, self.color_theme, self.liquid_glass, self.translucent_panes, self.classic_look, self.system_title_bar
+            "dark={}\ncolor_theme={}\nliquid_glass={}\ntranslucent_panes={}\nclassic_look={}\nsystem_title_bar={}\nreduce_effects={}\n",
+            self.dark, self.color_theme, self.liquid_glass, self.translucent_panes, self.classic_look, self.system_title_bar, self.reduce_effects
         );
         #[cfg(target_arch = "wasm32")]
         {
@@ -254,6 +254,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                         theme::checkbox(ui, &mut l.liquid_glass, "Glass (toolbar and inspector tabs)");
                         theme::checkbox(ui, &mut l.translucent_panes, "Translucent inspector");
                         theme::checkbox(ui, &mut l.classic_look, "Classic look (toolbar strip)");
+                        kn_ui::lite::settings_switch(ui, &mut l.reduce_effects, |ui, v, t| theme::checkbox(ui, v, t));
                     });
                     ui.end_row();
                     ui.label("Theme:");

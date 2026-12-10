@@ -182,6 +182,10 @@ pub fn button_radius(h: f32) -> f32 {
 pub fn page_edge(p: &egui::Painter, r: egui::Rect, builtin: egui::Shadow) {
     match word("page-edge").as_deref() {
         Some("none") => {}
+        // effects reduced: a hairline instead of the soft shadow
+        Some("shadow") | None if crate::lite::on() => {
+            p.rect_stroke(r, 0.0, egui::Stroke::new(1.0, Color32::from_black_alpha(if crate::theme::is_light() { 50 } else { 120 })), egui::StrokeKind::Outside);
+        }
         Some("shadow") => {
             p.add(egui::Shadow { offset: [0, 2], blur: 18, spread: 0, color: Color32::from_black_alpha(if crate::theme::is_light() { 38 } else { 90 }) }.as_shape(r, 0.0));
         }

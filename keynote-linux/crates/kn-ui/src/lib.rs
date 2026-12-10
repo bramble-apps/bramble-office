@@ -23,6 +23,7 @@ pub mod gpu;
 pub mod media;
 pub mod mic;
 pub mod icons;
+pub mod lite;
 pub mod press;
 pub mod scale;
 pub mod snap;
@@ -39,11 +40,13 @@ pub mod typing;
 pub mod usertheme;
 pub mod winframe;
 
-/// First thing in every app's update, once per frame: tooltips off while using a finger; on
+/// First thing in every app's update, once per frame: tooltips off while using a finger; no
+/// shadows or animations with effects reduced (lite::frame); on
 /// Android, files picked in the system picker (they arrive as dropped files) and the on-screen
 /// keyboard.
 pub fn begin_frame(ctx: &egui::Context) {
     touch::frame(ctx);
+    lite::frame(ctx);
     #[cfg(target_os = "android")]
     android::frame(ctx);
     let _ = ctx;

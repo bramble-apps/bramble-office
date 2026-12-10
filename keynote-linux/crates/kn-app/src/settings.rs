@@ -76,6 +76,9 @@ pub struct Settings {
     /// The layout from before the macOS 26 styling (toolbar strip, square tabs).
     pub classic_look: bool,
     pub toolbar_shown: bool,
+    /// Reduce visual effects: flat glass, no soft shadows or animations (on by itself where the
+    /// processor draws the graphics).
+    pub reduce_effects: bool,
 }
 
 impl Default for Settings {
@@ -125,6 +128,7 @@ impl Default for Settings {
             translucent_panes: false,
             classic_look: false,
             toolbar_shown: true,
+            reduce_effects: false,
         }
     }
 }
@@ -136,8 +140,9 @@ fn path() -> Option<PathBuf> {
 
 impl Settings {
     /// Every on/off setting with its name in settings.txt.
-    fn flags(&mut self) -> [(&'static str, &mut bool); 32] {
+    fn flags(&mut self) -> [(&'static str, &mut bool); 33] {
         [
+            ("reduce_effects", &mut self.reduce_effects),
             ("classic_look", &mut self.classic_look),
             ("translucent_panes", &mut self.translucent_panes),
             ("liquid_glass", &mut self.liquid_glass),
@@ -277,6 +282,7 @@ pub fn apply(ctx: &egui::Context, s: &Settings) {
     crate::glass::set_enabled(s.liquid_glass);
     crate::glass::set_translucent_panes(s.translucent_panes);
     crate::glass::set_classic(s.classic_look);
+    kn_ui::lite::set_reduce_effects(s.reduce_effects);
     crate::glass::set_toolbar_background(crate::glass::ToolbarBackground::from_key(&s.toolbar_background).unwrap_or(crate::glass::ToolbarBackground::Feathered));
     crate::theme::apply_appearance(ctx, s.dark);
 }
@@ -342,6 +348,7 @@ pub fn settings_window(app: &mut App, ctx: &egui::Context) {
                         ui.checkbox(&mut s.liquid_glass, "Glass (toolbar and inspector tabs)");
                         ui.checkbox(&mut s.translucent_panes, "Translucent sidebars (slide and desktop show through)");
                         ui.checkbox(&mut s.classic_look, "Classic look (toolbar strip and square tabs, as before)");
+                        kn_ui::lite::settings_switch(ui, &mut s.reduce_effects, |ui, v, t| ui.checkbox(v, t));
                     });
                     ui.end_row();
                     ui.label("Toolbar background:");

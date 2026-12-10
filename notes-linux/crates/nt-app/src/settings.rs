@@ -492,6 +492,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     ui.vertical(|ui| {
                         theme::checkbox(ui, &mut l.liquid_glass, "Glass (toolbar buttons)");
                         theme::checkbox(ui, &mut l.translucent_panes, "Translucent panes");
+                        kn_ui::lite::settings_switch(ui, &mut l.reduce_effects, |ui, v, t| theme::checkbox(ui, v, t));
                     });
                     ui.end_row();
                     ui.label(RichText::new("Theme:").font(look::regular(13.0)));

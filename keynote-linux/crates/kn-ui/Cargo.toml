@@ -8,7 +8,7 @@ license = "GPL-3.0-only"
 # disclosures), liquid glass and translucent panes, toolbar icons, window frame.
 [dependencies]
 spellbook = "0.4.2"
-eframe = { version = "0.37.0", default-features = false }
+eframe = { version = "0.37.0", default-features = false, features = ["wgpu"] }
 egui = "0.37"
 # emoji in colour (Noto Color Emoji / Segoe UI Emoji) wherever the suite draws text
 epaint = { version = "0.37", features = ["color_fonts"] }

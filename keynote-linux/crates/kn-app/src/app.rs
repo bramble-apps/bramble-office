@@ -2519,6 +2519,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         crate::glass::native_blur(_frame, crate::glass::translucent_panes());
         let ctx = ui.ctx().clone();
+        kn_ui::lite::detect(_frame);
         kn_ui::begin_frame(&ctx);
         // (the custom theme's file edited: shown at once; its guide window)
         if kn_ui::usertheme::tick(&ctx) {
@@ -2752,7 +2753,7 @@ impl App {
         let central_cr = if bottom_bar && editing_view { egui::CornerRadius::ZERO } else { bottom_cr };
         // the panes slide (show_collapsible times itself by animation_time); everything else,
         // popups and menus included, is instant as on the Mac (N21) - so inside the panes too
-        ui.ctx().all_styles_mut(|s| s.animation_time = theme::PANE_SLIDE_S);
+        ui.ctx().all_styles_mut(|s| s.animation_time = theme::pane_slide_s());
         let nav_rect = egui::Panel::left("navigator")
             .show_separator_line(false)
             .resizable(true)
@@ -2839,7 +2840,7 @@ impl App {
                     });
                 } else {
                     let mut notes_open = self.show_notes;
-                    ui.ctx().all_styles_mut(|s| s.animation_time = theme::PANE_SLIDE_S);
+                    ui.ctx().all_styles_mut(|s| s.animation_time = theme::pane_slide_s());
                     egui::Panel::bottom("notes")
                         .resizable(true)
                         .default_size(140.0)
@@ -3026,7 +3027,7 @@ fn instant_inside<R>(ui: &mut egui::Ui, f: impl FnOnce(&mut egui::Ui) -> R) -> R
     let ctx = ui.ctx().clone();
     ctx.all_styles_mut(|s| s.animation_time = 0.0);
     let r = f(ui);
-    ctx.all_styles_mut(|s| s.animation_time = theme::PANE_SLIDE_S);
+    ctx.all_styles_mut(|s| s.animation_time = theme::pane_slide_s());
     r
 }
 

@@ -498,7 +498,7 @@ impl Custom {
                 .fill(usertheme::color("panel-bg", theme::gray(0x2a)))
                 .corner_radius(14)
                 .stroke(Stroke::new(1.0, usertheme::color("control-border", theme::gray(0x44))))
-                .shadow(egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(120) })
+                .shadow(crate::lite::shadow(egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(120) }))
                 .inner_margin(20)
                 .show(ui, |ui| {
                     let inner = w - 40.0;

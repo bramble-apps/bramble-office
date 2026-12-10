@@ -13,7 +13,7 @@ pub fn set_enabled(on: bool) {
 }
 
 pub fn enabled() -> bool {
-    ON.load(std::sync::atomic::Ordering::Relaxed)
+    !crate::lite::on() && ON.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// What lies behind the floating toolbar: the blurred slide texture, where it is drawn, and
@@ -75,7 +75,9 @@ pub fn shapes(ctx: &egui::Context, r: Rect, radius: f32, lens: bool) -> Vec<egui
     // macOS 26 toolbar glass: a tight, faint contact shadow (the user found the old soft
     // 18 pt one too strong next to Apple's apps)
     let shadow = egui::epaint::Shadow { offset: [0, 1], blur: 8, spread: 0, color: Color32::from_black_alpha(if light { 14 } else { 40 }) };
-    out.push(shadow.as_shape(r, radius).into());
+    if !crate::lite::on() {
+        out.push(shadow.as_shape(r, radius).into());
+    }
     let pts = outline(r, radius);
     let center = r.center();
     let mut refracted = false;
@@ -234,7 +236,8 @@ pub fn set_toolbar_background(b: ToolbarBackground) {
 
 pub fn toolbar_background() -> ToolbarBackground {
     // (a custom theme's own toolbar colour: shown solid, not under the document's blur)
-    if crate::usertheme::has("toolbar-bg") {
+    // (and with effects reduced: the blurred document is redrawn on the processor as it scrolls)
+    if crate::usertheme::has("toolbar-bg") || crate::lite::on() {
         return ToolbarBackground::Solid;
     }
     match TOOLBAR_BG.load(std::sync::atomic::Ordering::Relaxed) {
@@ -253,7 +256,7 @@ pub fn set_translucent_panes(on: bool) {
 }
 
 pub fn translucent_panes() -> bool {
-    PANES.load(std::sync::atomic::Ordering::Relaxed)
+    !crate::lite::on() && PANES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The blurred slide and where it lies on screen (set by the canvas each frame), for the panes.

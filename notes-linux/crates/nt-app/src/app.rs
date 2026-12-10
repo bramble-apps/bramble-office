@@ -1918,6 +1918,7 @@ impl eframe::App for App {
         }
         self.take_jobs();
         crate::sync::tick(self, &ctx);
+        kn_ui::lite::detect(_frame);
         kn_ui::begin_frame(&ctx);
         let scale = std::env::var("NT_SCALE").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(self.settings.ui_scale);
         kn_ui::scale::apply(&ctx, scale);

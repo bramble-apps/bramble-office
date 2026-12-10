@@ -265,8 +265,8 @@ impl Look {
     /// Write the look to Letters' own file (Keydeck and the other apps keep theirs).
     pub fn save(&self) {
         let text = format!(
-            "dark={}\ncolor_theme={}\nliquid_glass={}\ntranslucent_panes={}\ntranslucent_sidebar={}\nclassic_look={}\nsystem_title_bar={}\ntoolbar_background={}\n",
-            self.dark, self.color_theme, self.liquid_glass, self.translucent_panes, self.translucent_sidebar, self.classic_look, self.system_title_bar, self.toolbar_background.key()
+            "dark={}\ncolor_theme={}\nliquid_glass={}\ntranslucent_panes={}\ntranslucent_sidebar={}\nclassic_look={}\nsystem_title_bar={}\ntoolbar_background={}\nreduce_effects={}\n",
+            self.dark, self.color_theme, self.liquid_glass, self.translucent_panes, self.translucent_sidebar, self.classic_look, self.system_title_bar, self.toolbar_background.key(), self.reduce_effects
         );
         #[cfg(target_arch = "wasm32")]
         {
@@ -348,6 +348,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                         theme::checkbox(ui, &mut l.translucent_panes, "Translucent inspector");
                         theme::checkbox(ui, &mut l.translucent_sidebar, "Translucent page thumbnails");
                         theme::checkbox(ui, &mut l.classic_look, "Classic look (toolbar strip)");
+                        kn_ui::lite::settings_switch(ui, &mut l.reduce_effects, |ui, v, t| theme::checkbox(ui, v, t));
                     });
                     ui.end_row();
                     ui.label("Toolbar:");

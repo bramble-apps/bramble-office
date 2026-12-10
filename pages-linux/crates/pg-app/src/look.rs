@@ -17,6 +17,8 @@ pub struct Look {
     /// The page thumbnails / table of contents pane translucent too (Settings).
     pub translucent_sidebar: bool,
     pub classic_look: bool,
+    /// Reduce visual effects (kn_ui::lite).
+    pub reduce_effects: bool,
     pub system_title_bar: bool,
     /// What shows under the floating toolbar (Pages: the document blurred under a tint).
     pub toolbar_background: kn_ui::glass::ToolbarBackground,
@@ -25,7 +27,7 @@ pub struct Look {
 // (on macOS the system's own title bar by default, as Keydeck)
 impl Default for Look {
     fn default() -> Self {
-        Look { dark: true, color_theme: "default".into(), liquid_glass: false, translucent_panes: false, translucent_sidebar: false, classic_look: false, system_title_bar: cfg!(target_os = "macos"), toolbar_background: kn_ui::glass::ToolbarBackground::Tinted }
+        Look { dark: true, color_theme: "default".into(), liquid_glass: false, translucent_panes: false, translucent_sidebar: false, classic_look: false, reduce_effects: false, system_title_bar: cfg!(target_os = "macos"), toolbar_background: kn_ui::glass::ToolbarBackground::Tinted }
     }
 }
 
@@ -33,7 +35,7 @@ static SIDEBAR_TRANSLUCENT: std::sync::atomic::AtomicBool = std::sync::atomic::A
 
 /// Settings > Translucent page thumbnails: the left pane shows the frosted backdrop.
 pub fn translucent_sidebar() -> bool {
-    SIDEBAR_TRANSLUCENT.load(std::sync::atomic::Ordering::Relaxed)
+    !kn_ui::lite::on() && SIDEBAR_TRANSLUCENT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Either pane translucent: the system's blur behind the window is wanted (Mica, vibrancy).
@@ -79,6 +81,7 @@ impl Look {
                 "translucent_panes" => l.translucent_panes = on,
                 "translucent_sidebar" => l.translucent_sidebar = on,
                 "classic_look" => l.classic_look = on,
+                "reduce_effects" => l.reduce_effects = on,
                 "system_title_bar" => l.system_title_bar = on,
                 "toolbar_background" if !seeded => {
                     if let Some(b) = kn_ui::glass::ToolbarBackground::from_key(v) {
@@ -111,6 +114,7 @@ impl Look {
         kn_ui::glass::set_translucent_panes(self.translucent_panes);
         SIDEBAR_TRANSLUCENT.store(self.translucent_sidebar, std::sync::atomic::Ordering::Relaxed);
         kn_ui::glass::set_classic(self.classic_look);
+        kn_ui::lite::set_reduce_effects(self.reduce_effects);
         kn_ui::glass::set_toolbar_background(self.toolbar_background);
     }
 }

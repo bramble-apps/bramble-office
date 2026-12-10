@@ -166,6 +166,9 @@ pub fn snap_px(c: Rect, px: f32) -> Rect {
 /// The light capsules' shadow, only under them: cast by the capsule 4 pt smaller all round, so
 /// none shows beside it.
 pub fn under_shadow(c: Rect, r: f32) -> egui::Shape {
+    if crate::lite::on() {
+        return egui::Shape::Noop;
+    }
     let shadow = egui::epaint::Shadow { offset: [0, 6], blur: 16, spread: 0, color: Color32::from_black_alpha(15) };
     shadow.as_shape(c.shrink(4.0), r - 4.0).into()
 }

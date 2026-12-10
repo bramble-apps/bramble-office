@@ -1317,6 +1317,7 @@ impl eframe::App for App {
         let t0 = web_time::Instant::now();
         kn_ui::glass::native_blur(frame, crate::look::any_translucent());
         let ctx = ui.ctx().clone();
+        kn_ui::lite::detect(frame);
         kn_ui::begin_frame(&ctx);
         // (the custom theme's file edited: shown at once; its guide window)
         if kn_ui::usertheme::tick(&ctx) {

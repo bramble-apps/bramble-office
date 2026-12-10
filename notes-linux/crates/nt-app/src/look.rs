@@ -21,6 +21,8 @@ pub struct Look {
     pub liquid_glass: bool,
     pub translucent_panes: bool,
     pub classic_look: bool,
+    /// Reduce visual effects (kn_ui::lite).
+    pub reduce_effects: bool,
     pub system_title_bar: bool,
     /// The title bar shows one menu button instead of File, Edit, … (Alt or F10 shows them).
     pub hide_menus: bool,
@@ -29,7 +31,7 @@ pub struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { dark: false, color_theme: "default".into(), liquid_glass: false, translucent_panes: false, classic_look: false, system_title_bar: cfg!(target_os = "macos"), toolbar_background: kn_ui::glass::ToolbarBackground::Tinted, hide_menus: false }
+        Look { dark: false, color_theme: "default".into(), liquid_glass: false, translucent_panes: false, classic_look: false, reduce_effects: false, system_title_bar: cfg!(target_os = "macos"), toolbar_background: kn_ui::glass::ToolbarBackground::Tinted, hide_menus: false }
     }
 }
 
@@ -61,6 +63,7 @@ impl Look {
                 "liquid_glass" => l.liquid_glass = on,
                 "translucent_panes" => l.translucent_panes = on,
                 "classic_look" => l.classic_look = on,
+                "reduce_effects" => l.reduce_effects = on,
                 "system_title_bar" => l.system_title_bar = on,
                 "hide_menus" if !seeded => l.hide_menus = on,
                 "toolbar_background" if !seeded => {
@@ -77,8 +80,8 @@ impl Look {
     pub fn save(&self) {
         let Some(path) = path() else { return };
         let text = format!(
-            "dark={}\ncolor_theme={}\nliquid_glass={}\ntranslucent_panes={}\nclassic_look={}\nsystem_title_bar={}\ntoolbar_background={}\nhide_menus={}\n",
-            self.dark, self.color_theme, self.liquid_glass, self.translucent_panes, self.classic_look, self.system_title_bar, self.toolbar_background.key(), self.hide_menus
+            "dark={}\ncolor_theme={}\nliquid_glass={}\ntranslucent_panes={}\nclassic_look={}\nsystem_title_bar={}\ntoolbar_background={}\nhide_menus={}\nreduce_effects={}\n",
+            self.dark, self.color_theme, self.liquid_glass, self.translucent_panes, self.classic_look, self.system_title_bar, self.toolbar_background.key(), self.hide_menus, self.reduce_effects
         );
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -121,6 +124,7 @@ impl Look {
         kn_ui::glass::set_enabled(self.liquid_glass);
         kn_ui::glass::set_translucent_panes(self.translucent_panes);
         kn_ui::glass::set_classic(self.classic_look);
+        kn_ui::lite::set_reduce_effects(self.reduce_effects);
         kn_ui::glass::set_toolbar_background(self.toolbar_background);
     }
 }
