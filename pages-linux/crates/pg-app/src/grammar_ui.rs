@@ -29,6 +29,11 @@ pub struct Pop {
 
 /// A click on a marked word: its card.
 pub fn open(app: &mut App, m: &Mark) {
+    if let Some(a) = app.layout.as_ref().and_then(|l| l.body.as_ref()).map(|b| b.to_stored(m.a)) {
+        if crate::spelling::focus(app, a) {
+            return;
+        }
+    }
     let Some(body) = app.layout.as_ref().and_then(|l| l.body.as_ref()) else { return };
     let Some(p) = body.tb.paragraphs.get(m.para) else { return };
     let para = body.tb.text[p.start..p.end].to_string();
@@ -122,9 +127,9 @@ pub fn rule_title(rule: &str) -> String {
     grammar::catalogue().and_then(|c| c.rule(rule).map(|r| r.label.clone())).unwrap_or_else(|| grammar::rule_label(rule))
 }
 
-fn dot(ui: &mut egui::Ui, tone: Tone) {
+pub fn dot(ui: &mut egui::Ui, c: Color32) {
     let (r, _) = ui.allocate_exact_size(vec2(10.0, 14.0), egui::Sense::hover());
-    ui.painter().circle_filled(r.center(), 4.0, tone.color());
+    ui.painter().circle_filled(r.center(), 4.0, c);
 }
 
 /// The card's frame (the toolbar popovers').
@@ -138,21 +143,20 @@ pub fn card_frame() -> egui::Frame {
 }
 
 /// A suggestion: a tinted pill in the issue's colour.
-pub fn suggestion_button(ui: &mut egui::Ui, label: &str, tone: Tone) -> egui::Response {
-    let c = tone.color();
+pub fn suggestion_button(ui: &mut egui::Ui, label: &str, c: Color32) -> egui::Response {
     ui.add(egui::Button::new(theme::bold(label).color(if theme::is_light() { c.gamma_multiply(0.85) } else { c.linear_multiply(1.2) })).fill(c.gamma_multiply(0.14)).stroke(egui::Stroke::new(1.0, c.gamma_multiply(0.45))).corner_radius(6))
 }
 
 /// What the card says: (tone, title, message, fixes as (label, action)).
-pub fn card_content(pop: &Pop) -> (Tone, String, String, Vec<(String, String)>) {
+pub fn card_content(pop: &Pop) -> (&'static str, String, String, Vec<(String, String)>) {
     match &pop.issue {
         Some(i) => {
             let fixes = i.fixes.iter().take(6).map(|f| (f.label(&pop.word), fix_action(pop.a, pop.b, f))).collect();
-            (i.tone, rule_title(&i.rule), i.message.clone(), fixes)
+            (i.kind, rule_title(&i.rule), i.message.clone(), fixes)
         }
         None => {
             let fixes = pop.guesses.iter().take(6).map(|g| (g.clone(), format!("gfix:{}:{}:{g}", pop.a, pop.b))).collect();
-            (Tone::Spelling, "Spelling".into(), format!("“{}” isn’t in the dictionary.", pop.word), fixes)
+            ("Spelling", "Spelling".into(), format!("“{}” isn’t in the dictionary.", pop.word), fixes)
         }
     }
 }
@@ -165,7 +169,8 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
         app.grammar_pop = None;
         return;
     };
-    let (tone, title, message, fixes) = card_content(&pop);
+    let (kind, title, message, fixes) = card_content(&pop);
+    let col = grammar::kind_color(kind);
     let mut act: Option<String> = None;
     let area = egui::Area::new(egui::Id::unique("grammar-card")).order(egui::Order::Foreground).fixed_pos(pos2(anchor.min.x - 12.0, anchor.max.y + 6.0)).constrain(true);
     let resp = area.show(ctx, |ui| {
@@ -173,8 +178,8 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
             ui.set_width(300.0);
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
             ui.horizontal(|ui| {
-                dot(ui, tone);
-                ui.label(RichText::new(tone.name()).size(12.0).color(theme::TEXT_DIM()));
+                dot(ui, col);
+                ui.label(RichText::new(grammar::kind_name(kind)).size(12.0).color(theme::TEXT_DIM()));
                 ui.label(RichText::new("·").size(12.0).color(theme::TEXT_DIM()));
                 ui.label(RichText::new(&title).size(12.0).color(theme::TEXT_DIM()));
             });
@@ -184,7 +189,7 @@ pub fn popover(app: &mut App, ctx: &egui::Context) {
             } else {
                 ui.horizontal_wrapped(|ui| {
                     for (label, a) in &fixes {
-                        if suggestion_button(ui, label, tone).clicked() {
+                        if suggestion_button(ui, label, col).clicked() {
                             act = Some(a.clone());
                         }
                     }
@@ -245,15 +250,6 @@ pub fn settings_tab(ui: &mut egui::Ui, s: &mut crate::settings::Settings) {
         theme::combo("grammar-dialect").selected_text(name(s.grammar_dialect)).width(200.0).show_ui(ui, |ui| {
             for i in 0..grammar::DIALECTS.len() as u8 {
                 ui.selectable_value(&mut s.grammar_dialect, i, name(i));
-            }
-        });
-        ui.end_row();
-        ui.label("Underlines:");
-        ui.horizontal(|ui| {
-            for t in [Tone::Spelling, Tone::Grammar, Tone::Style] {
-                dot(ui, t);
-                ui.label(t.name());
-                ui.add_space(6.0);
             }
         });
         ui.end_row();

@@ -10,6 +10,10 @@ use crate::app::{App, InspMode, InspTab, Owner};
 use crate::objinsp::section;
 
 pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
+    if app.insp_mode == InspMode::Problems {
+        crate::spelling::pane(app, ui);
+        return;
+    }
     if app.insp_mode == InspMode::Document {
         document(app, ui);
         return;

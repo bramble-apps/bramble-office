@@ -1403,6 +1403,10 @@ impl Mark {
     pub fn tone(&self) -> crate::grammar::Tone {
         self.issue.as_ref().map(|i| i.tone).unwrap_or(crate::grammar::Tone::Spelling)
     }
+    /// Its colour (the kind's; a misspelled word's red).
+    pub fn color(&self) -> egui::Color32 {
+        crate::grammar::kind_color(self.issue.as_ref().map(|i| i.kind).unwrap_or("Spelling"))
+    }
 }
 
 /// Where a mark is underlined (an insertion: under the word before it).
@@ -1427,13 +1431,15 @@ fn draw_marks(app: &mut App, l: &Layout, painter: &egui::Painter, pi: usize, car
         let x0 = app.canvas.page_to_screen(l, *qi, pos2(r.min.x, 0.0)).x;
         let x1 = app.canvas.page_to_screen(l, *qi, pos2(r.max.x, 0.0)).x;
         let k = zoom.clamp(0.8, 1.6);
-        let col = m.tone().color();
+        let col = m.color();
+        // (a faint tint behind the words, as Harper marks them, and the dots under them)
+        let top = app.canvas.page_to_screen(l, *qi, r.min);
+        painter.rect_filled(Rect::from_min_max(pos2(x0, top.y), pos2(x1.max(x0 + 3.0), y + 1.0)), 2.0, col.gamma_multiply(0.13));
         let mut x = x0;
         while x < x1 {
             painter.circle_filled(pos2(x, y), 1.1 * k, col);
             x += 3.5 * k;
         }
-        let top = app.canvas.page_to_screen(l, *qi, r.min);
         app.canvas.marks.push((Rect::from_min_max(top, pos2(x1, y + 2.0)), m.clone()));
     }
 }

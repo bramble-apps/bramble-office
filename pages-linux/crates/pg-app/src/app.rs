@@ -29,6 +29,8 @@ pub enum InspTab {
 pub enum InspMode {
     Format,
     Document,
+    /// Spelling and Grammar's Problems pane.
+    Problems,
 }
 
 /// View > Page Thumbnails / Table of Contents / Document Only.
@@ -177,6 +179,8 @@ pub struct App {
     pub sel: Option<Sel>,
     pub inspector: bool,
     pub insp_mode: InspMode,
+    /// Run by the Flutter front end (ffi.rs): its own dialogs, no egui panes.
+    pub flutter: bool,
     pub insp_tab: InspTab,
     /// Text inspector: 0 Style, 1 Layout, 2 More. Document inspector: 0 Document, 1 Section, 2 Bookmarks.
     pub text_tab: usize,
@@ -318,6 +322,7 @@ impl App {
             sel: None,
             inspector: true,
             insp_mode: InspMode::Format,
+            flutter: false,
             insp_tab: InspTab::Text,
             text_tab: 0,
             doc_tab: 0,
@@ -1664,7 +1669,7 @@ impl App {
         crate::toolbar::sheet(self, &ctx);
         crate::toolbar::drag_overlay(self, &ctx);
         crate::grammar_ui::sync(self, &ctx);
-        crate::spelling::window(self, &ctx);
+        crate::spelling::tick(self);
         crate::grammar_ui::popover(self, &ctx);
         crate::fileops::versions_window(self, &ctx);
         crate::fonts::fonts_window(self, &ctx);

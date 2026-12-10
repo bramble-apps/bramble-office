@@ -1275,7 +1275,8 @@ pub fn run(app: &mut App, ctx: &egui::Context, name: &str) {
             }
         }
         "Find > Jump to Selection" => app.canvas.follow_caret = true,
-        "Spelling and Grammar > Show Spelling and Grammar" | "Spelling and Grammar > Check Document Now" => crate::spelling::open(app),
+        "Spelling and Grammar > Show Spelling and Grammar" => crate::spelling::show(app),
+        "Spelling and Grammar > Check Document Now" => crate::spelling::check_now(app),
         "Spelling and Grammar > Check Spelling While Typing" => {
             app.settings.spell_check = !app.settings.spell_check;
             app.settings.save();

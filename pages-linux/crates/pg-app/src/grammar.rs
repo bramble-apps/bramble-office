@@ -14,30 +14,12 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
-/// How an issue is underlined: red (spelling), green (grammar), blue (style).
+/// What an issue is, broadly (colours come from its kind, kind_color).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tone {
     Spelling,
     Grammar,
     Style,
-}
-
-impl Tone {
-    pub fn color(self) -> egui::Color32 {
-        match self {
-            // (the spell checker's red dots)
-            Tone::Spelling => egui::Color32::from_rgb(0xe0, 0x30, 0x30),
-            Tone::Grammar => egui::Color32::from_rgb(0x2e, 0xa0, 0x43),
-            Tone::Style => egui::Color32::from_rgb(0x35, 0x84, 0xe4),
-        }
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            Tone::Spelling => "Spelling",
-            Tone::Grammar => "Grammar",
-            Tone::Style => "Style",
-        }
-    }
 }
 
 /// What a suggestion does to the flagged text.
@@ -106,6 +88,37 @@ fn ceil(s: &str, mut i: usize) -> usize {
         i += 1;
     }
     i
+}
+
+/// A kind's colour (Harper's Problems pane: red spelling, orange repetition, blue word choice
+/// and style, cyan miscellaneous…); a misspelled word (no kind) is "Spelling".
+pub fn kind_color(kind: &str) -> egui::Color32 {
+    let (r, g, b) = match kind {
+        "Spelling" => (0xe5, 0x48, 0x4d),
+        "Typo" => (0xee, 0x5a, 0x3c),
+        "Repetition" => (0xc4, 0x5a, 0x0c),
+        "WordChoice" | "Style" => (0x2f, 0x6f, 0xe4),
+        "Usage" | "Regionalism" | "Nonstandard" => (0x5b, 0x5f, 0xe0),
+        "Capitalization" | "Formatting" => (0x8b, 0x5c, 0xf6),
+        "Punctuation" => (0xd9, 0x8a, 0x06),
+        "Agreement" | "Grammar" | "WordOrder" | "BoundaryError" => (0x2e, 0xa0, 0x43),
+        "Redundancy" | "Readability" | "Enhancement" => (0x0d, 0x94, 0x88),
+        "Eggcorn" | "Malapropism" => (0xdb, 0x27, 0x77),
+        _ => (0x1a, 0xa9, 0xd6),
+    };
+    egui::Color32::from_rgb(r, g, b)
+}
+
+/// A kind's name for people ("WordChoice" → "Word Choice").
+pub fn kind_name(kind: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in kind.chars().enumerate() {
+        if i > 0 && c.is_uppercase() {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// Harper's kinds → underline colour.
@@ -594,6 +607,13 @@ mod tests {
         let r = rules_from_str("SpellCheck=0,AnA=1");
         assert_eq!(r.get("SpellCheck"), Some(&false));
         assert_eq!(rules_to_str(&r), "AnA=1,SpellCheck=0");
+    }
+
+    #[test]
+    fn kinds_have_names_and_colours() {
+        assert_eq!(super::kind_name("WordChoice"), "Word Choice");
+        assert_eq!(super::kind_name("Spelling"), "Spelling");
+        assert_ne!(super::kind_color("Repetition"), super::kind_color("Spelling"));
     }
 
     #[test]
