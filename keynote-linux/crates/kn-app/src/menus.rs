@@ -2533,6 +2533,29 @@ pub(crate) fn key_commands() -> Vec<kn_ui::keys::Command> {
     out
 }
 
+/// Whether one of the app's own default keys (App::handle_shortcuts' list) still runs `name`:
+/// not once Settings > Shortcuts gave that command, or the menu command that has the same key
+/// by default, another shortcut (the list's names and the menus' differ: Rulers, Show Rulers).
+pub(crate) fn default_key_live(name: &str, ks: &egui::KeyboardShortcut) -> bool {
+    use std::collections::HashMap;
+    use kn_ui::keys::{active_custom, Chord};
+    static OWNERS: OnceLock<HashMap<Chord, Vec<String>>> = OnceLock::new();
+    let owners = OWNERS.get_or_init(|| {
+        let mut m: HashMap<Chord, Vec<String>> = HashMap::new();
+        for c in key_commands() {
+            if let Some(k) = c.default.as_deref().and_then(Chord::parse) {
+                m.entry(k).or_default().push(c.name);
+            }
+        }
+        m
+    });
+    if active_custom(name) {
+        return false;
+    }
+    let chord = Chord::from_event(ks.modifiers, ks.logical_key);
+    !owners.get(&chord).is_some_and(|o| o.iter().any(|n| active_custom(n)))
+}
+
 /// The keys text and the slide tabs use outside the menus (for Settings > Shortcuts' conflicts).
 pub(crate) fn fixed_keys() -> Vec<kn_ui::keys::Fixed> {
     let mut out = kn_ui::keys::text_keys();
@@ -2713,5 +2736,22 @@ mod key_tests {
         assert_eq!(active_customs(), vec![("New Slide".to_string(), Chord::parse("Ctrl+Alt+F9").unwrap())]);
         kn_ui::keys::set_active(&Bindings::default());
         assert_eq!(find_shortcut("New Slide").as_deref(), Some("Ctrl+Shift+N"));
+        // (one test: the active bindings are the process's)
+        // a remapped command's old default key no longer runs it; the key list calls Ctrl+R
+        // "Rulers", the menu's command is Show Rulers
+        use egui::{Key, KeyboardShortcut as KS, Modifiers as M};
+        let ctrl_r = KS::new(M::COMMAND, Key::R);
+        let ctrl_b = KS::new(M::COMMAND, Key::B);
+        assert!(default_key_live("Rulers", &ctrl_r));
+        let mut custom = Bindings::default();
+        custom.set("Show Rulers", Some(Chord::parse("Ctrl+Alt+F8").unwrap()), Some("Ctrl+R"));
+        custom.set("Bold", Some(Chord::parse("Ctrl+Alt+F7").unwrap()), Some("Ctrl+B"));
+        kn_ui::keys::set_active(&custom);
+        assert!(!default_key_live("Rulers", &ctrl_r));
+        assert!(!default_key_live("Bold", &ctrl_b));
+        // the others keep theirs
+        assert!(default_key_live("Open…", &KS::new(M::COMMAND, Key::O)));
+        kn_ui::keys::set_active(&Bindings::default());
+        assert!(default_key_live("Rulers", &ctrl_r) && default_key_live("Bold", &ctrl_b));
     }
 }

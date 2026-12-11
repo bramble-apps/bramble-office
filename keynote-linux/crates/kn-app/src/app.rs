@@ -2012,7 +2012,7 @@ impl App {
                 }
             }
             for (s, name) in shortcuts {
-                if !kn_ui::keys::active_custom(name) && i.consume_shortcut(s) {
+                if crate::menus::default_key_live(name, s) && i.consume_shortcut(s) {
                     fired.push(*name);
                 }
             }
