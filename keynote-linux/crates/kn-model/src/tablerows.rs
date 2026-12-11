@@ -278,6 +278,11 @@ fn parts(k: &KeyFile, table: ObjId) -> Result<Parts, String> {
                 continue;
             }
             let Some(m) = k.obj(*f) else { continue };
+            // another table's cell formulas: they follow (Document::table_rows_edit), when
+            // readable (Document::table_edit_blocker)
+            if m.u64("owner_kind") == Some(1) && m.ref_id("formula_owner").is_some() {
+                continue;
+            }
             let into = fod_records(k, m).iter().any(|r| edges_to(r, owner))
                 || m.msg("range_dependencies").is_some_and(|r| {
                     r.msgs("back_dependency").any(|b| b.msg("internal_range_reference").and_then(|i| i.u64("owner_id")) == Some(owner))
@@ -570,7 +575,34 @@ impl Document {
         }
         // formulas move with their cells: every one must be one we can rewrite
         let unknown = self.formula_cells(table).into_iter().any(|(_, key)| self.formula_entry(table, key).and_then(crate::formula::read_nodes).is_none());
-        unknown.then(|| "this table has formulas Keydeck can't move yet".to_string())
+        if unknown {
+            return Some("this table has formulas Keydeck can't move yet".to_string());
+        }
+        // other tables' formulas that read this one follow its cells too: each must be readable
+        let uid = self.merge_ctx(table).map(|cx| cx.table_uuid);
+        let unread = self.cross_dependents(table).into_iter().any(|d| {
+            self.formula_cells(d).into_iter().any(|(_, key)| {
+                let reads_here = self.formula_entry(d, key).and_then(|f| f.msg("AST_node_array")).is_some_and(|a| a.msgs("AST_node").any(|n| crate::formula::cross_uid(n) == uid));
+                reads_here && self.formula_entry(d, key).and_then(crate::formula::read_nodes).is_none()
+            })
+        });
+        unread.then(|| "other formulas refer to this table; that isn't supported yet".to_string())
+    }
+
+    /// Formulas of other tables that read `table`: (their table, cell, key, nodes).
+    fn cross_readers(&self, table: ObjId) -> Vec<(ObjId, (u32, u32), u32, Vec<crate::formula::Node>)> {
+        use crate::formula::Node;
+        let Some(uid) = self.merge_ctx(table).map(|cx| cx.table_uuid) else { return Vec::new() };
+        let mut out = Vec::new();
+        for d in self.cross_dependents(table) {
+            for (rc, key) in self.formula_cells(d) {
+                let Some(nodes) = self.formula_entry(d, key).and_then(crate::formula::read_nodes) else { continue };
+                if nodes.iter().any(|n| matches!(n, Node::XRef { table, .. } | Node::XRange { table, .. } if *table == uid)) {
+                    out.push((d, rc, key, nodes));
+                }
+            }
+        }
+        out
     }
 
     /// Format > Table > Header Rows / Header Columns / Footer Rows: set the count (cells take
@@ -863,12 +895,52 @@ impl Document {
         for ((r, c), ..) in &formulas {
             self.drop_formula_deps(h, table, *r, *c);
         }
+        let uid = self.merge_ctx(table).map(|cx| cx.table_uuid);
+        let readers = self.cross_readers(table);
+        for (d, (r, c), ..) in &readers {
+            self.drop_formula_deps(h, *d, *r, *c);
+        }
         // cells in several tiles: one tile while rows / columns move, dealt out again after
         self.gather_tiles(h, table)?;
         let moved = self.table_rows_move(h, table, axis, op, like);
         self.scatter_tiles(h, table)?;
         moved?;
+        // other tables' references into this one follow the cells (their formulas stay put)
+        for (d, (r, c), key, nodes) in readers {
+            let own = if matches!(axis, Axis::Row) { r } else { c };
+            let at = |co: Coord| if co.abs { co.v } else { i64::from(own) + co.v };
+            let put = |t: u32, abs: bool| Coord { v: if abs { i64::from(t) } else { i64::from(t) - i64::from(own) }, abs };
+            let one = |co: Coord| -> Option<Coord> { Some(put(op.index(u32::try_from(at(co)).ok()?)?, co.abs)) };
+            let span = |a: Coord, b: Coord| -> Option<(Coord, Coord)> {
+                let (lo, hi) = op.span(u32::try_from(at(a).min(at(b))).ok()?, u32::try_from(at(a).max(at(b))).ok()?)?;
+                Some((put(lo, a.abs), put(hi, b.abs)))
+            };
+            let row_axis = matches!(axis, Axis::Row);
+            let out: Vec<Node> = nodes
+                .into_iter()
+                .map(|n| match n {
+                    Node::XRef { table: x, row, col } if Some(x) == uid => {
+                        let moved = if row_axis { one(row).map(|row| (row, col)) } else { one(col).map(|col| (row, col)) };
+                        moved.map_or(Node::Str("#REF!".into()), |(row, col)| Node::XRef { table: x, row, col })
+                    }
+                    Node::XRange { table: x, r0, c0, r1, c1 } if Some(x) == uid => {
+                        let moved = if row_axis { span(r0, r1).map(|(a, b)| (a, c0, b, c1)) } else { span(c0, c1).map(|(a, b)| (r0, a, r1, b)) };
+                        moved.map_or(Node::Str("#REF!".into()), |(r0, c0, r1, c1)| Node::XRange { table: x, r0, c0, r1, c1 })
+                    }
+                    other => other,
+                })
+                .collect();
+            if let Some(l) = self.formula_list(d) {
+                self.touch(h, l);
+                if let Some(e) = self.file.obj_mut(l).and_then(|l| l.msgs_mut("entries").find(|e| e.u32("key") == Some(key))) {
+                    e.remove("formula");
+                    crate::formula::write_nodes(&out, e.msg_mut_or_create("formula"));
+                }
+            }
+            self.add_formula_deps(h, d, r, c, &out)?;
+        }
         if formulas.is_empty() {
+            self.recalc_formulas(h, table);
             return Ok(());
         }
         let list = self.formula_list(table);
@@ -889,6 +961,7 @@ impl Document {
                 Some(if co.abs { Coord { v: i64::from(t), abs: true } } else { Coord { v: i64::from(t) - i64::from(new_base), abs: false } })
             };
             let shifted = |co: Coord| -> Coord { if co.abs { co } else { Coord { v: co.v, abs: false } } };
+            let rebased = |co: Coord| -> Coord { if co.abs { co } else { Coord { v: i64::from(old_base) + co.v - i64::from(new_base), abs: false } } };
             let bad = Node::Str("#REF!".into());
             let out: Vec<Node> = nodes
                 .into_iter()
@@ -912,6 +985,22 @@ impl Document {
                         match res {
                             Some((r0, c0, r1, c1)) => Node::Range { r0, c0, r1, c1 },
                             None => bad.clone(),
+                        }
+                    }
+                    // another table's cells stay where they are: only the offset from the moved
+                    // formula changes
+                    Node::XRef { table, row, col } => {
+                        if matches!(axis, Axis::Row) {
+                            Node::XRef { table, row: rebased(row), col }
+                        } else {
+                            Node::XRef { table, row, col: rebased(col) }
+                        }
+                    }
+                    Node::XRange { table, r0, c0, r1, c1 } => {
+                        if matches!(axis, Axis::Row) {
+                            Node::XRange { table, r0: rebased(r0), c0, r1: rebased(r1), c1 }
+                        } else {
+                            Node::XRange { table, r0, c0: rebased(c0), r1, c1: rebased(c1) }
                         }
                     }
                     other => other,

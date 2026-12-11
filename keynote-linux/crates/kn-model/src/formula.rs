@@ -4,6 +4,10 @@
 //! Storage, as Keynote writes it: cell references relative to the formula's cell (or absolute
 //! with `$`), parentheses kept as a LIST node, `-5` as NUMBER 5 then NEGATION, IF's branches
 //! wrapped in BEGIN_THUNK / END_THUNK, numbers with their Decimal128 form alongside.
+//!
+//! A reference into another table ("Table 2::B2", "Sheet 2::Table 1::B2:B5") is stored the
+//! same way plus AST_cross_table_reference_extra_info.table_id: that table's formula owner uid
+//! (Numbers N9). Its offsets are still relative to the formula's own cell.
 
 use std::collections::HashMap;
 
@@ -186,6 +190,13 @@ impl Coord {
     }
 }
 
+/// A table's formula owner uid (lower, upper): how a formula names another table.
+pub type TableUid = (u64, u64);
+
+/// Other tables' cells are read from the values map at row + band × BAND_ROWS (band 1, 2, …;
+/// the formula's own table is band 0).
+pub const BAND_ROWS: u32 = 1 << 22;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     Num(f64),
@@ -193,6 +204,9 @@ pub enum Node {
     Bool(bool),
     Ref { row: Coord, col: Coord },
     Range { r0: Coord, c0: Coord, r1: Coord, c1: Coord },
+    /// A cell / range of another table.
+    XRef { table: TableUid, row: Coord, col: Coord },
+    XRange { table: TableUid, r0: Coord, c0: Coord, r1: Coord, c1: Coord },
     Bin(Op),
     Neg,
     Percent,
@@ -210,6 +224,7 @@ enum Tok {
     Str(String),
     Name(String),
     Cell(Coord, Coord),
+    XCell(TableUid, Coord, Coord),
     Op(char),
     Open,
     Close,
@@ -246,14 +261,89 @@ fn cell_tok(s: &str) -> Option<(u32, bool, u32, bool)> {
     Some((row, row_abs, col, col_abs))
 }
 
-fn tokens(text: &str, row: u32, col: u32) -> Result<Vec<Tok>, String> {
+/// Finds the table a formula names: (sheet, table) -> its uid, or why not.
+pub type Resolve<'a> = dyn Fn(Option<&str>, &str) -> Result<TableUid, String> + 'a;
+
+/// Characters that end a table or sheet name written without quotes.
+fn ends_name(c: char) -> bool {
+    matches!(c, '(' | ')' | ',' | ';' | ':' | '"' | '\'' | '+' | '-' | '−' | '*' | '×' | '/' | '÷' | '^' | '&' | '=' | '<' | '>' | '%' | '≠' | '≤' | '≥')
+}
+
+/// A table or sheet name with its "::" at s[i..] ("Table 2::", "'Q1-Sales'::"): (name, chars used).
+pub fn name_part(s: &[char], i: usize) -> Option<(String, usize)> {
+    let (name, j) = if s.get(i) == Some(&'\'') {
+        let mut t = String::new();
+        let mut j = i + 1;
+        loop {
+            match *s.get(j)? {
+                '\'' if s.get(j + 1) == Some(&'\'') => {
+                    t.push('\'');
+                    j += 2;
+                }
+                '\'' => {
+                    j += 1;
+                    break;
+                }
+                ch => {
+                    t.push(ch);
+                    j += 1;
+                }
+            }
+        }
+        (t, j)
+    } else {
+        let mut j = i;
+        while j < s.len() && !ends_name(s[j]) {
+            j += 1;
+        }
+        (s[i..j].iter().collect::<String>().trim().to_string(), j)
+    };
+    (!name.is_empty() && s.get(j) == Some(&':') && s.get(j + 1) == Some(&':')).then_some((name, j + 2 - i))
+}
+
+/// A table or sheet name as a formula shows it: in single quotes when it holds a character
+/// that would end it.
+pub fn quote_name(n: &str) -> String {
+    if n.is_empty() || n.trim() != n || n.chars().any(ends_name) {
+        format!("'{}'", n.replace('\'', "''"))
+    } else {
+        n.to_string()
+    }
+}
+
+fn tokens(text: &str, row: u32, col: u32, tables: &Resolve) -> Result<Vec<Tok>, String> {
     let s: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
+    let coords = |r: u32, ra: bool, c: u32, ca: bool| {
+        (Coord { v: if ra { i64::from(r) } else { i64::from(r) - i64::from(row) }, abs: ra }, Coord { v: if ca { i64::from(c) } else { i64::from(c) - i64::from(col) }, abs: ca })
+    };
     while i < s.len() {
         let c = s[i];
         if c.is_whitespace() {
             i += 1;
+            continue;
+        }
+        // another table's cell: "Table 2::B2", "Sheet 2::Table 1::B2"
+        if let Some((first, n1)) = name_part(&s, i) {
+            let mut j = i + n1;
+            let (sheet, table) = match name_part(&s, j) {
+                Some((second, n2)) => {
+                    j += n2;
+                    (Some(first), second)
+                }
+                None => (None, first),
+            };
+            let st = j;
+            while j < s.len() && (s[j].is_ascii_alphanumeric() || s[j] == '$') {
+                j += 1;
+            }
+            let w: String = s[st..j].iter().collect();
+            let (r, ra, c2, ca) = cell_tok(&w).ok_or(format!("“{}::” needs a cell after it, such as {}::B2", table, quote_name(&table)))?;
+            let uid = tables(sheet.as_deref(), &table)?;
+            let (rc, cc) = coords(r, ra, c2, ca);
+            out.push(Tok::XCell(uid, rc, cc));
+            i = j;
             continue;
         }
         if c.is_ascii_digit() || (c == '.' && s.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
@@ -302,8 +392,7 @@ fn tokens(text: &str, row: u32, col: u32) -> Result<Vec<Tok>, String> {
             let w: String = s[st..i].iter().collect();
             match cell_tok(&w) {
                 Some((r, ra, c2, ca)) => {
-                    let rc = Coord { v: if ra { i64::from(r) } else { i64::from(r) - i64::from(row) }, abs: ra };
-                    let cc = Coord { v: if ca { i64::from(c2) } else { i64::from(c2) - i64::from(col) }, abs: ca };
+                    let (rc, cc) = coords(r, ra, c2, ca);
                     out.push(Tok::Cell(rc, cc));
                 }
                 None => out.push(Tok::Name(w)),
@@ -419,6 +508,21 @@ impl Parser {
                     self.out.push(Node::Ref { row: r, col: c });
                 }
             }
+            Tok::XCell(table, r, c) => {
+                if self.peek() == Some(&Tok::Colon) {
+                    self.i += 1;
+                    let (r1, c1) = match self.peek().cloned() {
+                        Some(Tok::Cell(r1, c1)) => (r1, c1),
+                        Some(Tok::XCell(t1, r1, c1)) if t1 == table => (r1, c1),
+                        Some(Tok::XCell(..)) => return Err("a range can't go from one table into another".into()),
+                        _ => return Err("a range needs a cell after “:”".into()),
+                    };
+                    self.i += 1;
+                    self.out.push(Node::XRange { table, r0: r, c0: c, r1, c1 });
+                } else {
+                    self.out.push(Node::XRef { table, row: r, col: c });
+                }
+            }
             Tok::Open => {
                 self.expr(0)?;
                 if self.peek() != Some(&Tok::Close) {
@@ -474,8 +578,13 @@ impl Parser {
 
 /// "=B2+B3" typed into (row, col) -> Keynote's node array.
 pub fn parse(text: &str, row: u32, col: u32) -> Result<Vec<Node>, String> {
+    parse_in(text, row, col, &|_, t| Err(format!("there's no table named “{t}”")))
+}
+
+/// [`parse`], with other tables' names found by `tables`.
+pub fn parse_in(text: &str, row: u32, col: u32, tables: &Resolve) -> Result<Vec<Node>, String> {
     let body = text.trim().strip_prefix('=').ok_or("a formula starts with “=”")?;
-    let mut p = Parser { t: tokens(body, row, col)?, i: 0, out: Vec::new() };
+    let mut p = Parser { t: tokens(body, row, col, tables)?, i: 0, out: Vec::new() };
     if p.t.is_empty() {
         return Err("the formula is empty".into());
     }
@@ -506,7 +615,13 @@ pub fn write_nodes(nodes: &[Node], out: &mut Msg) {
     let arr = out.msg_mut_or_create("AST_node_array");
     for n in nodes {
         let m = arr.push_new("AST_node");
-        match n {
+        // another table's cell or range: this table's form plus the other table's uid
+        let (plain, table) = match n {
+            Node::XRef { table, row, col } => (Node::Ref { row: *row, col: *col }, Some(*table)),
+            Node::XRange { table, r0, c0, r1, c1 } => (Node::Range { r0: *r0, c0: *c0, r1: *r1, c1: *c1 }, Some(*table)),
+            _ => (n.clone(), None),
+        };
+        match &plain {
             Node::Num(v) => {
                 m.set_enum("AST_node_type", "NUMBER_NODE");
                 m.set_f64("AST_number_node_number", *v);
@@ -564,22 +679,35 @@ pub fn write_nodes(nodes: &[Node], out: &mut Msg) {
             }
             Node::BeginThunk => m.set_enum("AST_node_type", "BEGIN_THUNK_NODE"),
             Node::EndThunk => m.set_enum("AST_node_type", "END_THUNK_NODE"),
+            Node::XRef { .. } | Node::XRange { .. } => unreachable!(),
+        }
+        if let Some((lo, hi)) = table {
+            let id = m.msg_mut_or_create("AST_cross_table_reference_extra_info").msg_mut_or_create("table_id");
+            id.set_u64("uuid_w0", lo & 0xffff_ffff);
+            id.set_u64("uuid_w1", lo >> 32);
+            id.set_u64("uuid_w2", hi & 0xffff_ffff);
+            id.set_u64("uuid_w3", hi >> 32);
         }
     }
+}
+
+/// The other table a stored node refers to (its AST_cross_table_reference_extra_info).
+pub fn cross_uid(n: &Msg) -> Option<TableUid> {
+    let b = kn_format::tables::uuid_of_cf(n.msg("AST_cross_table_reference_extra_info")?.msg("table_id")?);
+    Some((u64::from_le_bytes(b[..8].try_into().ok()?), u64::from_le_bytes(b[8..].try_into().ok()?)))
 }
 
 /// A stored formula's nodes (None when it uses a node this engine doesn't know).
 pub fn read_nodes(f: &Msg) -> Option<Vec<Node>> {
     let mut out = Vec::new();
     for n in f.msg("AST_node_array")?.msgs("AST_node") {
-        // a reference into another table or sheet ("Table 2::B2"): not read yet. Without this it
-        // read as this table's own cell, and recalculation overwrote the right value; unread, the
-        // formula keeps the value Keynote / Numbers stored
-        if n.has("AST_cross_table_reference_extra_info") {
-            return None;
-        }
+        // a reference into another table or sheet ("Table 2::B2"): the table's uid
+        let table = match n.has("AST_cross_table_reference_extra_info") {
+            true => Some(cross_uid(n)?),
+            false => None,
+        };
         let t = n.enum_name("AST_node_type")?;
-        out.push(match t {
+        let node = match t {
             "NUMBER_NODE" => Node::Num(n.f64("AST_number_node_number")?),
             "STRING_NODE" => Node::Str(n.str("AST_string_node_string").unwrap_or("").to_string()),
             "BOOLEAN_NODE" => Node::Bool(n.bool("AST_boolean_node_boolean").unwrap_or(false)),
@@ -610,6 +738,12 @@ pub fn read_nodes(f: &Msg) -> Option<Vec<Node>> {
             "BEGIN_THUNK_NODE" => Node::BeginThunk,
             "END_THUNK_NODE" => Node::EndThunk,
             other => Node::Bin(Op::from_node(other)?),
+        };
+        out.push(match (node, table) {
+            (n, None) => n,
+            (Node::Ref { row, col }, Some(table)) => Node::XRef { table, row, col },
+            (Node::Range { r0, c0, r1, c1 }, Some(table)) => Node::XRange { table, r0, c0, r1, c1 },
+            _ => return None,
         });
     }
     Some(out)
@@ -1127,6 +1261,17 @@ pub fn eval(nodes: &[Node], row: u32, col: u32, values: &HashMap<(u32, u32), Cel
 
 /// Evaluate a formula in (row, col), with the document's stored quotes for STOCK / STOCKH.
 pub fn eval_with(nodes: &[Node], row: u32, col: u32, values: &HashMap<(u32, u32), CellValue>, remote: &RemoteValues) -> Value {
+    eval_tables(nodes, row, col, values, remote, &HashMap::new())
+}
+
+/// [`eval_with`] for a formula that reads other tables: `values` holds their cells too, each
+/// table in its band of rows (`bands`: table uid -> band; see [`BAND_ROWS`]).
+pub fn eval_tables(nodes: &[Node], row: u32, col: u32, values: &HashMap<(u32, u32), CellValue>, remote: &RemoteValues, bands: &HashMap<TableUid, u32>) -> Value {
+    // a table that isn't there (deleted, or not given) makes the whole formula an error
+    if nodes.iter().any(|n| matches!(n, Node::XRef { table, .. } | Node::XRange { table, .. } if !bands.contains_key(table))) {
+        return Value::Err("the other table can't be found".into());
+    }
+    let band = |t: &TableUid, r: u32| -> Option<u32> { (r < BAND_ROWS).then_some(())?; r.checked_add(bands.get(t)?.checked_mul(BAND_ROWS)?) };
     let mut st: Vec<Value> = Vec::new();
     // thunks: the nodes of each are evaluated only when IF picks them
     let mut i = 0;
@@ -1158,6 +1303,22 @@ pub fn eval_with(nodes: &[Node], row: u32, col: u32, values: &HashMap<(u32, u32)
                 _ => Value::Err("the reference is outside the table".into()),
             },
             Node::Range { r0, c0, r1, c1 } => match (r0.at(row), r1.at(row), c0.at(col), c1.at(col)) {
+                (Some(a), Some(b), Some(c), Some(d)) => {
+                    let mut cells = Vec::new();
+                    for r in a.min(b)..=a.max(b) {
+                        for cc in c.min(d)..=c.max(d) {
+                            cells.push((r, cc));
+                        }
+                    }
+                    Value::Cells(cells)
+                }
+                _ => Value::Err("the range is outside the table".into()),
+            },
+            Node::XRef { table, row: r, col: c } => match (r.at(row).and_then(|r| band(table, r)), c.at(col)) {
+                (Some(r), Some(c)) => Value::Cells(vec![(r, c)]),
+                _ => Value::Err("the reference is outside the table".into()),
+            },
+            Node::XRange { table, r0, c0, r1, c1 } => match (r0.at(row).and_then(|r| band(table, r)), r1.at(row).and_then(|r| band(table, r)), c0.at(col), c1.at(col)) {
                 (Some(a), Some(b), Some(c), Some(d)) => {
                     let mut cells = Vec::new();
                     for r in a.min(b)..=a.max(b) {
@@ -1233,7 +1394,7 @@ pub fn eval_with(nodes: &[Node], row: u32, col: u32, values: &HashMap<(u32, u32)
                     match pick {
                         Some(Value::Num(k)) => {
                             let t = thunks.get(*k as usize).cloned().unwrap_or_default();
-                            eval_with(&t, row, col, values, remote)
+                            eval_tables(&t, row, col, values, remote, bands)
                         }
                         _ => Value::Bool(false),
                     }
@@ -1277,6 +1438,27 @@ pub fn precedents(nodes: &[Node], row: u32, col: u32) -> (Vec<(u32, u32)>, Vec<(
     (cells, ranges)
 }
 
+/// The cells a formula reads in other tables: (table, block, a single cell?).
+pub fn cross_precedents(nodes: &[Node], row: u32, col: u32) -> Vec<(TableUid, (u32, u32, u32, u32), bool)> {
+    let mut out = Vec::new();
+    for n in nodes {
+        match n {
+            Node::XRef { table, row: r, col: c } => {
+                if let (Some(r), Some(c)) = (r.at(row), c.at(col)) {
+                    out.push((*table, (r, c, r, c), true));
+                }
+            }
+            Node::XRange { table, r0, c0, r1, c1 } => {
+                if let (Some(a), Some(b), Some(c), Some(d)) = (r0.at(row), r1.at(row), c0.at(col), c1.at(col)) {
+                    out.push((*table, (a.min(b), c.min(d), a.max(b), c.max(d)), false));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 // ------------------------------------------------------------------------------ as text
 
 fn cell_name(r: u32, ra: bool, c: u32, ca: bool) -> String {
@@ -1291,6 +1473,11 @@ fn cell_name(r: u32, ra: bool, c: u32, ca: bool) -> String {
 
 /// The formula as Keynote shows it in the cell editor ("=B2×B3−B4").
 pub fn to_text(nodes: &[Node], row: u32, col: u32) -> Option<String> {
+    to_text_with(nodes, row, col, &|_| None)
+}
+
+/// [`to_text`], with other tables named by `name` ("Table 2", "Sheet 2::Table 1").
+pub fn to_text_with(nodes: &[Node], row: u32, col: u32, name: &dyn Fn(TableUid) -> Option<String>) -> Option<String> {
     // (text, precedence of its outermost operator; 9 = atom)
     let mut st: Vec<(String, u8)> = Vec::new();
     let mut thunk_depth = 0;
@@ -1316,6 +1503,12 @@ pub fn to_text(nodes: &[Node], row: u32, col: u32) -> Option<String> {
                 let a = cell_name(r0.at(row)?, r0.abs, c0.at(col)?, c0.abs);
                 let b = cell_name(r1.at(row)?, r1.abs, c1.at(col)?, c1.abs);
                 (if a == b { a } else { format!("{a}:{b}") }, 9)
+            }
+            Node::XRef { table, row: r, col: c } => (format!("{}::{}", name(*table)?, cell_name(r.at(row)?, r.abs, c.at(col)?, c.abs)), 9),
+            Node::XRange { table, r0, c0, r1, c1 } => {
+                let a = cell_name(r0.at(row)?, r0.abs, c0.at(col)?, c0.abs);
+                let b = cell_name(r1.at(row)?, r1.abs, c1.at(col)?, c1.abs);
+                (format!("{}::{}", name(*table)?, if a == b { a } else { format!("{a}:{b}") }), 9)
             }
             Node::List(_) => {
                 let (t, _) = st.pop()?;
@@ -1425,10 +1618,10 @@ mod tests {
         assert!(crate::functions_all::ALL_FUNCTIONS.len() >= 350);
     }
 
-    /// A reference into another table ("Table 2::B2", Numbers sample 10) is not read as one
-    /// of this table's cells: the formula is left unread (its stored value stays).
+    /// A reference into another table ("Table 2::B2", Numbers sample 10) is read as that
+    /// table's cell, never as one of this table's; without its table id it isn't read at all.
     #[test]
-    fn cross_table_reference_left_alone() {
+    fn cross_table_reference_read() {
         let nodes = parse("=B2*2", 1, 1).unwrap();
         let mut f = Msg::new("TSCE.FormulaArchive");
         write_nodes(&nodes, &mut f);
@@ -1436,5 +1629,73 @@ mod tests {
         let n = f.msg_mut("AST_node_array").unwrap().msgs_mut("AST_node").find(|n| n.enum_name("AST_node_type") == Some("CELL_REFERENCE_NODE")).unwrap();
         n.msg_mut_or_create("AST_cross_table_reference_extra_info");
         assert!(read_nodes(&f).is_none());
+        // sample 10's T2: uuid_w0..w3 635685048, 843687607, 514585988, 2438925742
+        let id = f.msg_mut("AST_node_array").unwrap().msgs_mut("AST_node").next().unwrap().msg_mut_or_create("AST_cross_table_reference_extra_info").msg_mut_or_create("table_id");
+        for (k, v) in [("uuid_w0", 635685048), ("uuid_w1", 843687607), ("uuid_w2", 514585988), ("uuid_w3", 2438925742)] {
+            id.set_u64(k, v);
+        }
+        let t = (3623610680741185720, 10475106299777119620);
+        let zero = Coord { v: 0, abs: false };
+        assert_eq!(read_nodes(&f).unwrap()[0], Node::XRef { table: t, row: zero, col: zero });
+    }
+
+    /// Typed references into other tables: names with spaces, any case, a sheet first or not,
+    /// ranges, mixed with this table's cells; stored with the table's uid and read back the same.
+    #[test]
+    fn cross_table_parse_store_and_evaluate() {
+        let (t2, s2t1) = ((7, 8), (9, 10));
+        let tables = |sheet: Option<&str>, name: &str| -> Result<TableUid, String> {
+            match (sheet.map(str::to_lowercase).as_deref(), name.to_lowercase().as_str()) {
+                (None, "table 2") => Ok(t2),
+                (Some("sheet 2"), "table 1") => Ok(s2t1),
+                (None, "q1-sales") => Ok(s2t1),
+                _ => Err(format!("there's no table named “{name}”")),
+            }
+        };
+        let names = |t: TableUid| Some(if t == t2 { "Table 2".to_string() } else { "Sheet 2::Table 1".to_string() });
+        // own table: B2..B4 = 2, 3, 5; Table 2 (band 1): B2..B5 = 1..4; Sheet 2::Table 1 (band 2): C3 = 10
+        let mut v = vals();
+        for (r, x) in [(1, 1.0), (2, 2.0), (3, 3.0), (4, 4.0)] {
+            v.insert((r + BAND_ROWS, 1), CellValue::Number(x));
+        }
+        v.insert((2 + 2 * BAND_ROWS, 2), CellValue::Number(10.0));
+        let bands: HashMap<TableUid, u32> = [(t2, 1), (s2t1, 2)].into_iter().collect();
+        let cases: &[(&str, &str, Value)] = &[
+            ("=Table 2::B2", "=Table 2::B2", Value::Num(1.0)),
+            ("=SUM(table 2::B2:B5)", "=SUM(Table 2::B2:B5)", Value::Num(10.0)),
+            ("=Sheet 2::Table 1::C3*2", "=Sheet 2::Table 1::C3×2", Value::Num(20.0)),
+            ("=B2+Table 2::B2", "=B2+Table 2::B2", Value::Num(3.0)),
+            ("=SUM(B2:B4, Table 2::$B$2:Table 2::$B$3)", "=SUM(B2:B4, Table 2::$B$2:$B$3)", Value::Num(13.0)),
+            ("='Q1-Sales'::C3", "=Sheet 2::Table 1::C3", Value::Num(10.0)),
+        ];
+        for (typed, shown, want) in cases {
+            let n = parse_in(typed, 6, 3, &tables).unwrap_or_else(|e| panic!("{typed}: {e}"));
+            assert_eq!(&eval_tables(&n, 6, 3, &v, &RemoteValues::new(), &bands), want, "{typed}");
+            assert_eq!(to_text_with(&n, 6, 3, &names).as_deref(), Some(*shown), "{typed}");
+            let mut f = Msg::new("TSCE.FormulaArchive");
+            write_nodes(&n, &mut f);
+            assert_eq!(read_nodes(&f).as_ref(), Some(&n), "{typed} round trip");
+            // without the other tables: an error, never this table's cells
+            assert!(matches!(eval(&n, 6, 3, &v), Value::Err(_)), "{typed}");
+        }
+        // stored as Numbers does: the same offsets plus the table's uid
+        let n = parse_in("=Table 2::B2", 1, 1, &tables).unwrap();
+        let mut f = Msg::new("TSCE.FormulaArchive");
+        write_nodes(&n, &mut f);
+        let node = f.msg("AST_node_array").unwrap().msgs("AST_node").next().unwrap();
+        assert_eq!(node.msg("AST_row").and_then(|r| r.i64("row")), Some(0));
+        assert_eq!(cross_uid(node), Some(t2));
+        assert_eq!(cross_precedents(&n, 1, 1), vec![(t2, (1, 1, 1, 1), true)]);
+        assert!(precedents(&n, 1, 1).0.is_empty());
+        // unknown names and bad shapes are reported
+        assert!(parse_in("=Table 9::B2", 1, 1, &tables).unwrap_err().contains("Table 9"));
+        assert!(parse("=Table 2::B2", 1, 1).is_err());
+        assert!(parse_in("=Table 2::", 1, 1, &tables).is_err());
+        assert!(parse_in("=Table 2::B2:Sheet 2::Table 1::B3", 1, 1, &tables).is_err());
+        // names only end at operators: plain formulas are unchanged
+        assert_eq!(name_part(&"Table 2::B2".chars().collect::<Vec<_>>(), 0), Some(("Table 2".into(), 9)));
+        assert_eq!(name_part(&"A1:B2".chars().collect::<Vec<_>>(), 0), None);
+        assert_eq!(quote_name("Q1-Sales"), "'Q1-Sales'");
+        assert_eq!(quote_name("Table 2"), "Table 2");
     }
 }

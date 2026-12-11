@@ -1255,6 +1255,8 @@ mod tests {
     fn formulas_transpose_references() {
         assert_eq!(transpose_formula("=B3+$A$1*C2"), "=C2+$A$1*B3");
         assert_eq!(transpose_formula("=SUM(A1:C1)&\"B2\""), "=SUM(A1:A3)&\"B2\"");
+        // another table's cells swap too; its name stays as it is, even one like a cell
+        assert_eq!(transpose_formula("=T2::B3+Sheet 2::Q1 Sales::C2"), "=T2::C2+Sheet 2::Q1 Sales::B3");
     }
 
     #[test]
@@ -1379,6 +1381,12 @@ pub fn transpose_formula(text: &str) -> String {
             in_str = !in_str;
         }
         let prev_ok = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == '_');
+        // a table or sheet name ("Table 2::", "Q1::") stays as it is
+        if let Some((_, n)) = (!in_str && prev_ok).then(|| nm_core::kn_model::formula::name_part(&b, i)).flatten() {
+            out.extend(&b[i..i + n]);
+            i += n;
+            continue;
+        }
         if !in_str && prev_ok && (ch == '$' || ch.is_ascii_uppercase()) {
             // [$]LETTERS[$]DIGITS
             let mut j = i;

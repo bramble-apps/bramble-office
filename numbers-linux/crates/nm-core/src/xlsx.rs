@@ -120,7 +120,7 @@ pub fn read_xlsx_full(bytes: &[u8]) -> Result<(Vec<XSheet>, Vec<crate::xlstyle::
                 let date = c.attribute("s").and_then(|i| i.parse::<usize>().ok()).and_then(|i| styles.get(i)).is_some_and(|st| st.is_date());
                 // (a date comes in as the text it shows, so a formula working on dates would
                 // calculate from that text: its saved result is kept instead)
-                let formula = c.children().find(|n| n.has_tag_name("f")).and_then(|f| f.text()).filter(|f| !f.is_empty() && !date).map(|f| format!("={f}"));
+                let formula = c.children().find(|n| n.has_tag_name("f")).and_then(|f| f.text()).filter(|f| !f.is_empty() && !date).map(|f| format!("={}", numbers_refs(f)));
                 // a cell with only a style (spreadsheets format whole columns, often far past the
                 // data) doesn't make the table bigger
                 if shown.is_empty() && formula.is_none() {
@@ -389,7 +389,7 @@ mod tests {
             ("xl/_rels/workbook.xml.rels", r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="worksheet" Target="worksheets/sheet2.xml"/></Relationships>"#),
             ("xl/sharedStrings.xml", r#"<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Item</t></si><si><t>Cost</t></si><si><r><t>Re</t></r><r><t>nt</t></r></si></sst>"#),
             ("xl/worksheets/sheet1.xml", r#"<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>1200</v></c></row><row r="3"><c r="A3" t="inlineStr"><is><t>Food</t></is></c><c r="B3"><v>350.5</v></c></row><row r="4"><c r="B4"><f>SUM(B2:B3)</f><v>1550.5</v></c></row></sheetData></worksheet>"#),
-            ("xl/worksheets/sheet2.xml", r#"<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="b"><v>1</v></c><c r="C1"><f>Budget!B4*2</f><v>3101</v></c></row></sheetData></worksheet>"#),
+            ("xl/worksheets/sheet2.xml", r#"<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="b"><v>1</v></c><c r="C1"><f>Budget!B4*2</f><v>3101</v></c></row><row r="2"><c r="A2"><f>Budget!B4+'Budget'!B2</f><v>2750.5</v></c><c r="B2"><f>SUM(Budget!B2:B3)</f><v>1550.5</v></c></row></sheetData></worksheet>"#),
         ];
         for (n, body) in files {
             z.start_file(n, o).unwrap();
@@ -441,9 +441,79 @@ mod tests {
         let t = back.table_data(back.tables(&s[0])[0].info).unwrap();
         assert_eq!(t.cells[(3 * t.cols + 1) as usize], "1550.5");
         assert!(back.doc.formula_text(back.tables(&s[0])[0].info, 3, 1).is_some(), "SUM stays a formula");
-        // a cross-sheet Excel formula keeps its cached value
+        // a cross-sheet Excel formula keeps its cached value (in the header row: a value)
         let t2 = back.table_data(back.tables(&s[1])[0].info).unwrap();
         assert_eq!(t2.cells[2], "3101");
+        // ... and below it, reads the other sheet's table
+        let n = back.tables(&s[1])[0].info;
+        assert_eq!(back.doc.formula_text(n, 1, 0).as_deref(), Some("=Budget::Table 1::B4+Budget::Table 1::B2"));
+        assert_eq!(back.doc.formula_text(n, 1, 1).as_deref(), Some("=SUM(Budget::Table 1::B2:B3)"));
+        assert_eq!(t2.cells[t2.cols as usize], "2750.5");
+        assert_eq!(t2.cells[t2.cols as usize + 1], "1550.5");
+    }
+
+    #[test]
+    fn sheet_references_both_ways() {
+        assert_eq!(numbers_refs("Budget!B4*2+'My ''Q1'' Sheet'!$A$1:B2&\"x!y\""), "Budget::Table 1::B4*2+'My ''Q1'' Sheet'::Table 1::$A$1:B2&\"x!y\"");
+        assert_eq!(numbers_refs("SUM(A1:B2)"), "SUM(A1:B2)");
+        let ws = |sheet: Option<&str>, table: &str| match (sheet, table) {
+            (None, "Table 2") => Some("Sheet 1 - Table 2".to_string()),
+            (Some("S2"), "Table 1") => Some("Notes".to_string()),
+            _ => None,
+        };
+        assert_eq!(excel_refs("=Table 2::B2×2+S2::Table 1::C3", ws).as_deref(), Some("='Sheet 1 - Table 2'!B2×2+Notes!C3"));
+        assert_eq!(excel_refs("=SUM(Table 2::B2:B5)&\"a::b\"", ws).as_deref(), Some("=SUM('Sheet 1 - Table 2'!B2:B5)&\"a::b\""));
+        assert_eq!(excel_refs("=Table 9::B2", ws), None);
+    }
+
+    /// Values -> .xlsx -> Values: other tables' cells become worksheet references Excel reads,
+    /// and come back as references to the tables those worksheets became.
+    #[test]
+    fn cross_table_formulas_round_trip() {
+        use kn_model::tablecells::CellInput;
+        let mut h = kn_model::edit::History::default();
+        let mut wb = crate::Workbook::open_bytes("Blank.numbers", crate::BLANK).unwrap();
+        let s1 = wb.sheets().remove(0);
+        let t1 = wb.tables(&s1)[0].info;
+        let (donor, info) = crate::sheets::blank_donor().unwrap();
+        wb.doc.begin(&mut h, "x");
+        let t2 = crate::sheets::insert_table(&mut wb.doc, &mut h, s1.id, &donor, info, 500.0, 0.0).unwrap();
+        crate::sheets::rename_table(&mut wb.doc, &mut h, t1, "Table 1");
+        crate::sheets::rename_table(&mut wb.doc, &mut h, t2, "Table 2");
+        let s2 = crate::sheets::add_sheet(&mut wb.doc, &mut h, s1.id, "Notes", 1).unwrap();
+        let t3 = crate::sheets::insert_table(&mut wb.doc, &mut h, s2, &donor, info, 0.0, 0.0).unwrap();
+        crate::sheets::rename_table(&mut wb.doc, &mut h, t3, "Table 1");
+        for (r, v) in [(1, 1.0), (2, 2.0), (3, 3.0)] {
+            wb.doc.set_cell(&mut h, t2, r, 1, &CellInput::Number(v)).unwrap();
+        }
+        wb.doc.set_cell(&mut h, t3, 2, 2, &CellInput::Number(10.0)).unwrap();
+        wb.doc.set_formula_text(&mut h, t1, 1, 1, "=Table 2::B2*2").unwrap();
+        wb.doc.set_formula_text(&mut h, t1, 2, 1, "=SUM(Table 2::B2:B4)+Notes::Table 1::C3").unwrap();
+        wb.doc.end(&mut h);
+        let (_, bytes) = write_xlsx_full_bytes(&wb, false, &Extras::default()).unwrap();
+        // what Excel reads
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(&bytes[..])).unwrap();
+        let sheet1 = read(&mut z, "xl/worksheets/sheet1.xml").unwrap();
+        assert!(sheet1.contains("<f>'Sheet 1 - Table 2'!B2*2</f><v>2</v>"), "{sheet1}");
+        assert!(sheet1.contains("<f>SUM('Sheet 1 - Table 2'!B2:B4)+Notes!C3</f><v>16</v>"), "{sheet1}");
+        // and back
+        let back = import_xlsx_bytes(&bytes).unwrap();
+        let s = back.sheets();
+        assert_eq!(s.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Sheet 1 - Table 1", "Sheet 1 - Table 2", "Notes"]);
+        let b1 = back.tables(&s[0])[0].info;
+        assert_eq!(back.doc.formula_text(b1, 1, 1).as_deref(), Some("='Sheet 1 - Table 2'::Table 1::B2×2"));
+        assert_eq!(back.doc.formula_text(b1, 2, 1).as_deref(), Some("=SUM('Sheet 1 - Table 2'::Table 1::B2:B4)+Notes::Table 1::C3"));
+        let td = back.table_data(b1).unwrap();
+        assert_eq!(td.cells[(td.cols + 1) as usize], "2");
+        assert_eq!(td.cells[(2 * td.cols + 1) as usize], "16");
+        // still live after the import
+        let mut back = back;
+        let b2 = back.tables(&s[1])[0].info;
+        back.doc.begin(&mut h, "y");
+        back.doc.set_cell(&mut h, b2, 1, 1, &CellInput::Number(5.0)).unwrap();
+        back.doc.end(&mut h);
+        let td = back.table_data(b1).unwrap();
+        assert_eq!(td.cells[(td.cols + 1) as usize], "10");
     }
 }
 
@@ -541,6 +611,94 @@ fn excel_formula(f: &str) -> String {
         }
     }
     out
+}
+
+/// Excel's references to other worksheets ("Budget!B4", "'My Sheet'!B2:B5") as references to
+/// the table each worksheet becomes ("Budget::Table 1::B4"); string literals left as they are.
+fn numbers_refs(f: &str) -> String {
+    let b: Vec<char> = f.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    let mut quoted = false;
+    while i < b.len() {
+        let ch = b[i];
+        if ch == '"' {
+            quoted = !quoted;
+        }
+        let starts = !quoted && (i == 0 || !(b[i - 1].is_alphanumeric() || matches!(b[i - 1], '_' | '.' | '\'' | '!')));
+        if starts {
+            // 'name'! or name!
+            let (name, end) = if ch == '\'' {
+                let mut n = String::new();
+                let mut j = i + 1;
+                loop {
+                    match b.get(j) {
+                        Some('\'') if b.get(j + 1) == Some(&'\'') => {
+                            n.push('\'');
+                            j += 2;
+                        }
+                        Some('\'') => break (Some(n), j + 1),
+                        Some(c) => {
+                            n.push(*c);
+                            j += 1;
+                        }
+                        None => break (None, j),
+                    }
+                }
+            } else {
+                let mut j = i;
+                while j < b.len() && (b[j].is_alphanumeric() || matches!(b[j], '_' | '.')) {
+                    j += 1;
+                }
+                ((j > i).then(|| b[i..j].iter().collect()), j)
+            };
+            if let (Some(name), Some('!')) = (name, b.get(end)) {
+                out.push_str(&format!("{}::Table 1::", kn_model::formula::quote_name(&name)));
+                i = end + 1;
+                continue;
+            }
+        }
+        out.push(ch);
+        i += 1;
+    }
+    out
+}
+
+/// A formula's references to other tables ("Table 2::B2", "Sheet 2::Table 1::B2:B5") as
+/// Excel's references to the worksheets they become ("'Sheet 1 - Table 2'!B2"); `worksheet`
+/// gives the worksheet of a (sheet, table) name. None when one has no worksheet.
+fn excel_refs(f: &str, worksheet: impl Fn(Option<&str>, &str) -> Option<String>) -> Option<String> {
+    let b: Vec<char> = f.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    let mut quoted = false;
+    while i < b.len() {
+        let ch = b[i];
+        if ch == '"' {
+            quoted = !quoted;
+        }
+        if !quoted && (i == 0 || !(b[i - 1].is_alphanumeric() || b[i - 1] == '_')) {
+            if let Some((first, n1)) = kn_model::formula::name_part(&b, i) {
+                let mut j = i + n1;
+                let (sheet, table) = match kn_model::formula::name_part(&b, j) {
+                    Some((second, n2)) => {
+                        j += n2;
+                        (Some(first), second)
+                    }
+                    None => (None, first),
+                };
+                let ws = worksheet(sheet.as_deref(), &table)?;
+                // plain names as they are, others in quotes (a quote doubled)
+                let plain = ws.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && ws.chars().all(|c| c.is_ascii_alphabetic() || c == '_');
+                out.push_str(&if plain { format!("{ws}!") } else { format!("'{}'!", ws.replace('\'', "''")) });
+                i = j;
+                continue;
+            }
+        }
+        out.push(ch);
+        i += 1;
+    }
+    Some(out)
 }
 
 /// A Numbers number format as an Excel format code (None: General).
@@ -760,6 +918,14 @@ fn write_xlsx_full_to<W: std::io::Write + std::io::Seek>(wb: &crate::Workbook, w
     let mut used = Vec::new();
     let customs = kn_model::table::custom_format_map(wb.file());
     let mut book = crate::xlstyle::StyleBook::default();
+    // each table's worksheet name, first: formulas name other tables' worksheets
+    let mut worksheets: std::collections::HashMap<kn_format::ObjId, String> = std::collections::HashMap::new();
+    for s in wb.sheets() {
+        let tables = wb.tables(&s);
+        for t in &tables {
+            worksheets.insert(t.info, sheet_name(&if tables.len() > 1 { format!("{} - {}", s.name, t.name) } else { s.name.clone() }, &mut used));
+        }
+    }
     for s in wb.sheets() {
         let tables = wb.tables(&s);
         let tab = crate::sheets::tab_color(wb.file(), s.id);
@@ -767,7 +933,7 @@ fn write_xlsx_full_to<W: std::io::Write + std::io::Seek>(wb: &crate::Workbook, w
         for t in &tables {
             let Some(td) = wb.table_data(t.info) else { continue };
             let values = wb.doc.cell_values(t.info);
-            let name = sheet_name(&if tables.len() > 1 { format!("{} - {}", s.name, t.name) } else { s.name.clone() }, &mut used);
+            let name = worksheets.get(&t.info).cloned().unwrap_or_default();
             let mut x = String::from(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">"#);
             if let Some(c) = tab {
@@ -855,8 +1021,9 @@ fn write_xlsx_full_to<W: std::io::Write + std::io::Seek>(wb: &crate::Workbook, w
                     };
                     let st = book.xf(&look);
                     let sa = if st > 0 { format!(r#" s="{st}""#) } else { String::new() };
-                    // a formula Excel can read (one table's own cells: no Numbers "Sheet::Table::" references)
-                    let f = wb.doc.formula_text(t.info, r, c).filter(|f| !f.contains("::")).map(|f| format!("<f>{}</f>", xml_escape(&excel_formula(f.trim_start_matches('=')))));
+                    // a formula Excel can read: other tables' cells as their worksheets' cells
+                    let ws = |sheet: Option<&str>, table: &str| wb.doc.find_table(t.info, sheet, table).ok().and_then(|o| worksheets.get(&o).cloned());
+                    let f = wb.doc.formula_text(t.info, r, c).and_then(|f| excel_refs(&f, ws)).map(|f| format!("<f>{}</f>", xml_escape(&excel_formula(f.trim_start_matches('=')))));
                     let f = f.unwrap_or_default();
                     match value {
                         Some(CellValue::Number(v)) => x.push_str(&format!(r#"<c r="{at}"{sa}>{f}<v>{v}</v></c>"#)),

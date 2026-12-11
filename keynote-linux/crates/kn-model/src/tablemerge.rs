@@ -79,7 +79,7 @@ pub(crate) struct MergeCtx {
     deps: ObjId,
     merge_owner: u64,
     pub(crate) table_owner: u64,
-    table_uuid: (u64, u64),
+    pub(crate) table_uuid: (u64, u64),
 }
 
 /// The merge's range from a merge-owner formula.

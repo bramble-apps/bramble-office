@@ -113,8 +113,8 @@ pub struct Canvas {
     /// column (Numbers, Mac N16: Down into D23:F23 from E22, Down again -> E24).
     pub(crate) merge_entry: Option<(u32, u32)>,
     /// Clicking cells while typing a formula: the text before the inserted reference, the
-    /// reference text, and the cell the click / drag started on.
-    pub(crate) pick: Option<(String, String, (u32, u32))>,
+    /// reference text, the cell the click / drag started on and its table.
+    pub(crate) pick: Option<(String, String, (u32, u32), ObjId)>,
     /// A zoom step on its way (menu, Ctrl+Plus/Minus, Zoom to Selection): from zoom, to zoom,
     /// the sheet point to end at the view's centre (None: the view's top-left stays put, as
     /// Numbers' zoom steps do, Mac N21), seconds it takes, started at.
@@ -889,37 +889,37 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) -> bool {
             }
         }
     }
-    // typing a formula: a click (or drag) on a cell of the same table puts its reference in
+    // typing a formula: a click (or drag) on a cell puts its reference in ("Table 2::B2" for
+    // another table's, as Numbers)
     let formula_target = app.canvas.edit.as_ref().filter(|e| e.text.trim_start().starts_with('=')).map(|e| (e.table, e.row, e.col));
     let mut picked = false;
     if let (Some((t, er, ec)), true) = (formula_target, resp.drag_started() || resp.clicked()) {
         if let Some((id, r, c)) = ui.input(|i| i.pointer.press_origin()).or(pointer).and_then(hit_cell) {
-            if let (true, Some(mr)) = (id == t && (r, c) != (er, ec), app.mrow(id, r)) {
+            if let (true, Some(mr)) = (id != t || (r, c) != (er, ec), app.mrow(id, r)) {
+                let ins = picked_ref(app, t, id, (mr, c, mr, c));
                 let e = app.canvas.edit.as_mut().unwrap();
                 // a new click right after a picked reference replaces it
                 let base = match &app.canvas.pick {
-                    Some((base, ins, _)) if e.text == format!("{base}{ins}") => base.clone(),
+                    Some((base, ins, ..)) if e.text == format!("{base}{ins}") => base.clone(),
                     _ => e.text.clone(),
                 };
-                let ins = format!("{}{}", col_name(c), mr + 1);
                 e.text = format!("{base}{ins}");
                 e.focus = true;
-                app.canvas.pick = Some((base, ins, (r, c)));
+                app.canvas.pick = Some((base, ins, (r, c), id));
                 picked = true;
             }
         }
     }
     let drag_cell = pointer.and_then(hit_cell).map(|(id, r, c)| (id, r, c, app.mrow(id, r).unwrap_or(r)));
-    let from_model = app.canvas.pick.as_ref().zip(app.canvas.edit.as_ref()).map(|((_, _, from), e)| app.mrow(e.table, from.0).unwrap_or(from.0));
-    if let (Some((base, _, from)), Some(e), true) = (app.canvas.pick.clone(), app.canvas.edit.as_mut(), resp.dragged() && !picked) {
+    let from_model = app.canvas.pick.as_ref().map(|(_, _, from, pt)| app.mrow(*pt, from.0).unwrap_or(from.0));
+    if let (Some((base, _, from, pt)), Some(t), true) = (app.canvas.pick.clone(), app.canvas.edit.as_ref().map(|e| e.table), resp.dragged() && !picked) {
         if let Some((id, _, c, tr)) = drag_cell {
-            if id == e.table {
+            if id == pt {
                 let fr = from_model.unwrap_or(from.0);
-                let (r0, c0, r1, c1) = (fr.min(tr), from.1.min(c), fr.max(tr), from.1.max(c));
-                let ins = if (r0, c0) == (r1, c1) { format!("{}{}", col_name(c0), r0 + 1) } else { format!("{}{}:{}{}", col_name(c0), r0 + 1, col_name(c1), r1 + 1) };
-                if e.text != format!("{base}{ins}") {
+                let ins = picked_ref(app, t, id, (fr.min(tr), from.1.min(c), fr.max(tr), from.1.max(c)));
+                if let Some(e) = app.canvas.edit.as_mut().filter(|e| e.text != format!("{base}{ins}")) {
                     e.text = format!("{base}{ins}");
-                    app.canvas.pick = Some((base, ins, from));
+                    app.canvas.pick = Some((base, ins, from, pt));
                 }
             }
         }
@@ -1458,8 +1458,14 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) -> bool {
         if let Some((_, g, _, _)) = grids.iter().find(|g| g.0 == e.table) {
             // the cells a formula being typed refers to, each in its own colour
             if e.text.trim_start().starts_with('=') {
-                for (i, (m0, c0, m1, c1)) in formula_refs(&e.text).into_iter().enumerate() {
-                    let (a, b) = (app.vrow(e.table, m0), app.vrow(e.table, m1));
+                for (i, (table, (m0, c0, m1, c1))) in formula_refs(&e.text).into_iter().enumerate() {
+                    // (another table's cells: in that table, when it's on this sheet)
+                    let t = match table {
+                        None => Some(e.table),
+                        Some((sheet, name)) => app.doc().and_then(|d| d.find_table(e.table, sheet.as_deref(), &name).ok()),
+                    };
+                    let Some((t, g)) = t.and_then(|t| grids.iter().find(|g| g.0 == t)).map(|x| (x.0, &x.1)) else { continue };
+                    let (a, b) = (app.vrow(t, m0), app.vrow(t, m1));
                     let (r0, r1) = (a.min(b), a.max(b));
                     if (r1 as usize) < g.ys.len() - 1 && (c1 as usize) < g.xs.len() - 1 {
                         let col = REF_COLORS[i % REF_COLORS.len()];
@@ -2390,17 +2396,31 @@ pub(crate) const REF_COLORS: [Color32; 6] = [
     Color32::from_rgb(0xc9, 0x9a, 0x00),
 ];
 
-/// Cell references in formula text ("B2", "$C$3", "A1:B4"), as inclusive (r0, c0, r1, c1).
-pub fn formula_refs(text: &str) -> Vec<(u32, u32, u32, u32)> {
-    let b = text.as_bytes();
+/// The reference a click / drag on block (r0, c0, r1, c1) of table `id` puts in a formula of
+/// table `from`: "B2", "B2:C4", "Table 2::B2" (rows are model rows).
+pub(crate) fn picked_ref(app: &App, from: ObjId, id: ObjId, (r0, c0, r1, c1): (u32, u32, u32, u32)) -> String {
+    let cells = if (r0, c0) == (r1, c1) { format!("{}{}", col_name(c0), r0 + 1) } else { format!("{}{}:{}{}", col_name(c0), r0 + 1, col_name(c1), r1 + 1) };
+    match app.doc().filter(|_| id != from) {
+        Some(d) => format!("{}::{cells}", d.table_ref_name(from, id)),
+        None => cells,
+    }
+}
+
+/// Another table a formula names: (sheet, table).
+pub type RefTable = Option<(Option<String>, String)>;
+
+/// Cell references in formula text ("B2", "$C$3", "A1:B4", "Table 2::B2"), as inclusive
+/// (r0, c0, r1, c1), each with the other table it is in (None: the formula's own).
+pub fn formula_refs(text: &str) -> Vec<(RefTable, (u32, u32, u32, u32))> {
+    let b: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
     // one cell at i: optional $, letters, optional $, digits; not inside a name like "LOG10"
     let cell = |mut i: usize| -> Option<(usize, u32, u32)> {
-        if i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_') {
+        if i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == '_') {
             return None;
         }
-        if b.get(i) == Some(&b'$') {
+        if b.get(i) == Some(&'$') {
             i += 1;
         }
         let c0 = i;
@@ -2410,38 +2430,57 @@ pub fn formula_refs(text: &str) -> Vec<(u32, u32, u32, u32)> {
         if i == c0 || i - c0 > 3 {
             return None;
         }
-        let col = b[c0..i].iter().fold(0u32, |a, ch| a * 26 + u32::from(ch - b'A') + 1) - 1;
-        if b.get(i) == Some(&b'$') {
+        let col = b[c0..i].iter().fold(0u32, |a, ch| a * 26 + (*ch as u32 - 'A' as u32) + 1) - 1;
+        if b.get(i) == Some(&'$') {
             i += 1;
         }
         let d0 = i;
         while i < b.len() && b[i].is_ascii_digit() {
             i += 1;
         }
-        if i == d0 || b.get(i).is_some_and(|ch| ch.is_ascii_alphabetic() || *ch == b'(') {
+        if i == d0 || b.get(i).is_some_and(|ch| ch.is_ascii_alphabetic() || *ch == '(' || *ch == ':' && b.get(i + 1) == Some(&':')) {
             return None;
         }
-        let row: u32 = std::str::from_utf8(&b[d0..i]).ok()?.parse().ok()?;
+        let row: u32 = b[d0..i].iter().collect::<String>().parse().ok()?;
         (row > 0).then_some((i, row - 1, col))
     };
     let mut in_str = false;
     while i < b.len() {
-        if b[i] == b'"' {
+        if b[i] == '"' {
             in_str = !in_str;
             i += 1;
             continue;
         }
         if !in_str {
-            if let Some((end, r, c)) = cell(i) {
-                if b.get(end) == Some(&b':') {
+            // "Table 2::" / "Sheet 2::Table 1::" before the cell
+            let mut at = i;
+            let mut table = None;
+            if i == 0 || !(b[i - 1].is_alphanumeric() || b[i - 1] == '_') {
+                if let Some((first, n1)) = nm_core::kn_model::formula::name_part(&b, i) {
+                    at = i + n1;
+                    table = Some(match nm_core::kn_model::formula::name_part(&b, at) {
+                        Some((second, n2)) => {
+                            at += n2;
+                            (Some(first), second)
+                        }
+                        None => (None, first),
+                    });
+                }
+            }
+            if let Some((end, r, c)) = cell(at) {
+                if b.get(end) == Some(&':') {
                     if let Some((end2, r2, c2)) = cell(end + 1) {
-                        out.push((r.min(r2), c.min(c2), r.max(r2), c.max(c2)));
+                        out.push((table, (r.min(r2), c.min(c2), r.max(r2), c.max(c2))));
                         i = end2;
                         continue;
                     }
                 }
-                out.push((r, c, r, c));
+                out.push((table, (r, c, r, c)));
                 i = end;
+                continue;
+            }
+            if at > i {
+                i = at;
                 continue;
             }
         }
@@ -2456,9 +2495,14 @@ mod tests {
 
     #[test]
     fn refs_in_formula_text() {
-        assert_eq!(formula_refs("=B2+$C$3*2"), vec![(1, 1, 1, 1), (2, 2, 2, 2)]);
-        assert_eq!(formula_refs("=SUM(A1:B4)"), vec![(0, 0, 3, 1)]);
-        assert_eq!(formula_refs("=LOG10(A2)&\"B3\""), vec![(1, 0, 1, 0)]);
+        assert_eq!(formula_refs("=B2+$C$3*2"), vec![(None, (1, 1, 1, 1)), (None, (2, 2, 2, 2))]);
+        assert_eq!(formula_refs("=SUM(A1:B4)"), vec![(None, (0, 0, 3, 1))]);
+        assert_eq!(formula_refs("=LOG10(A2)&\"B3\""), vec![(None, (1, 0, 1, 0))]);
+        // other tables' cells, with their table (and sheet)
+        let t2 = Some((None, "Table 2".to_string()));
+        assert_eq!(formula_refs("=A1+Table 2::B2"), vec![(None, (0, 0, 0, 0)), (t2.clone(), (1, 1, 1, 1))]);
+        assert_eq!(formula_refs("=SUM(Table 2::B2:B5)"), vec![(t2, (1, 1, 4, 1))]);
+        assert_eq!(formula_refs("=Sheet 2::Q1::C3*2"), vec![(Some((Some("Sheet 2".into()), "Q1".into())), (2, 2, 2, 2))]);
         assert_eq!(col_name(0), "A");
         assert_eq!(col_name(26), "AA");
         assert_eq!(function_token("=SUM(A1, VLO"), Some("VLO"));

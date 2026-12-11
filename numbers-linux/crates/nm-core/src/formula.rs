@@ -1,6 +1,5 @@
-//! Formula text for what Keydeck's formula reader leaves alone: references to other tables
-//! and sheets ("Table 2::B2", "Sheet 2::Table 1::B2"), whole columns, functions it doesn't
-//! know. Rendered straight from the stored RPN AST (research NUMBERS-FILE-FORMAT §4); any node
+//! Formula text for what Keydeck's formula reader leaves alone: whole columns, functions it
+//! doesn't know, references to other tables it can't place. Rendered straight from the stored RPN AST (research NUMBERS-FILE-FORMAT §4); any node
 //! not handled here gives None, so nothing wrong is ever shown. Display only: editing such a
 //! formula keeps it unless the new text parses.
 
@@ -239,85 +238,11 @@ pub fn formula_text(k: &KeyFile, info: ObjId, row: u32, col: u32) -> Option<Stri
     (st.len() == 1).then(|| format!("={}", st.pop().unwrap().0))
 }
 
-/// Recalculate formulas that read one other table (Keydeck's recalculation leaves them alone):
-/// their references are evaluated in that table and the result stored as the cell's cached
-/// value. Mixed or unreadable formulas stay as they are (Numbers recalculates on open).
-/// Returns the number of cells changed.
+/// Recalculate the formulas that read other tables (and the rest of their tables) until the
+/// results settle; Keydeck's engine does it (formula::eval_tables). Returns the number of
+/// cells changed.
 pub fn recalc_cross(doc: &mut kn_model::Document, h: &mut kn_model::edit::History) -> usize {
-    use kn_model::formula::Value;
-    use kn_model::table::CellValue;
-    use kn_model::tablecells::CellInput;
-    let mut changed = 0;
-    for _ in 0..3 {
-        let k = &doc.file;
-        let infos: Vec<ObjId> = k.objects_of("TST.TableInfoArchive").map(|(id, _)| id).collect();
-        let mut by_family: HashMap<[u8; 12], ObjId> = HashMap::new();
-        for i in &infos {
-            if let Some(f) = k.obj(*i).and_then(|m| m.ref_id("tableModel")).and_then(|t| k.obj(t)).and_then(|m| m.str("table_id")).and_then(uuid_of_str).and_then(|u| family(&u)) {
-                by_family.insert(f, *i);
-            }
-        }
-        let values_of = |t: ObjId| -> HashMap<(u32, u32), CellValue> {
-            let Some(model) = k.obj(t).and_then(|m| m.ref_id("tableModel")).and_then(|x| k.obj(x)) else { return HashMap::new() };
-            kn_model::table::cell_records(k, model).into_iter().map(|(rc, r)| (rc, r.value)).collect()
-        };
-        let mut updates: Vec<(ObjId, u32, u32, CellInput)> = Vec::new();
-        for &t in &infos {
-            let Some(model) = k.obj(t).and_then(|m| m.ref_id("tableModel")).and_then(|x| k.obj(x)) else { continue };
-            let Some(list) = model.msg("base_data_store").and_then(|d| d.ref_id("formula_table")).and_then(|l| k.obj(l)) else { continue };
-            let entries: HashMap<u32, &Msg> = list.msgs("entries").filter_map(|e| Some((e.u32("key")?, e.msg("formula")?))).collect();
-            let mine = values_of(t);
-            for ((r, c), rec) in kn_model::table::raw_cell_records(k, model) {
-                let Some(key) = record_formula_key(&rec) else { continue };
-                let Some(f) = entries.get(&key) else { continue };
-                // only formulas Keydeck declines because of their table references
-                if kn_model::formula::read_nodes(f).is_some() {
-                    continue;
-                }
-                let nodes: Vec<&Msg> = f.msg("AST_node_array").map(|a| a.msgs("AST_node").collect()).unwrap_or_default();
-                let targets: Vec<Option<[u8; 12]>> = nodes
-                    .iter()
-                    .filter(|n| matches!(n.enum_name("AST_node_type"), Some("CELL_REFERENCE_NODE" | "COLON_TRACT_NODE")))
-                    .map(|n| n.msg("AST_cross_table_reference_extra_info").and_then(|x| x.msg("table_id")).and_then(|u| family(&uuid_of_cf(u))))
-                    .collect();
-                let Some(Some(target)) = targets.first().copied() else { continue };
-                if targets.iter().any(|x| *x != Some(target)) {
-                    continue;
-                }
-                let Some(&other) = by_family.get(&target) else { continue };
-                let mut plain = (*f).clone();
-                if let Some(arr) = plain.msg_mut("AST_node_array") {
-                    for n in arr.msgs_mut("AST_node") {
-                        n.remove("AST_cross_table_reference_extra_info");
-                    }
-                }
-                let Some(nodes) = kn_model::formula::read_nodes(&plain) else { continue };
-                let input = match kn_model::formula::eval(&nodes, r, c, &values_of(other)) {
-                    Value::Num(v) => CellInput::Formula(v, key),
-                    Value::Text(s) => CellInput::FormulaText(s, key),
-                    Value::Bool(b) => CellInput::FormulaText(if b { "TRUE" } else { "FALSE" }.into(), key),
-                    _ => continue,
-                };
-                let same = match (&input, mine.get(&(r, c))) {
-                    (CellInput::Formula(v, _), Some(CellValue::Number(x))) => (v - x).abs() <= 1e-9 * v.abs().max(1.0),
-                    (CellInput::FormulaText(s, _), Some(CellValue::Text(x))) => s == x,
-                    _ => false,
-                };
-                if !same {
-                    updates.push((t, r, c, input));
-                }
-            }
-        }
-        if updates.is_empty() {
-            break;
-        }
-        for (t, r, c, input) in updates {
-            if doc.set_cell(h, t, r, c, &input).is_ok() {
-                changed += 1;
-            }
-        }
-    }
-    changed
+    doc.recalc_cross_tables(h)
 }
 
 #[cfg(test)]
@@ -353,12 +278,14 @@ mod tests {
         let mut h = kn_model::edit::History::default();
         wb.doc.begin(&mut h, "x");
         wb.doc.set_cell(&mut h, t2, 1, 1, &CellInput::Number(10.0)).unwrap();
-        assert_eq!(recalc_cross(&mut wb.doc, &mut h), 1);
+        // (the change itself already recalculated the formula reading it)
+        assert_eq!(recalc_cross(&mut wb.doc, &mut h), 0);
         wb.doc.end(&mut h);
         let td = wb.table_data(t1).unwrap();
         assert_eq!(td.cells[(td.cols + 1) as usize], "20");
-        // the formula itself is untouched
+        // the formula itself is untouched, and reads the same in Keydeck's engine
         assert_eq!(formula_text(wb.file(), t1, 1, 1).as_deref(), Some("=T2::B2×2"));
+        assert_eq!(wb.doc.formula_text(t1, 1, 1).as_deref(), Some("=T2::B2×2"));
         // nothing left to do
         wb.doc.begin(&mut h, "y");
         assert_eq!(recalc_cross(&mut wb.doc, &mut h), 0);

@@ -297,13 +297,13 @@ fn press(app: &mut App, p: Pos2, shift: bool, time: f64) {
             let pick = app.canvas.pick.clone();
             if let Some(e) = app.canvas.edit.as_mut() {
                 let base = match &pick {
-                    Some((base, ins, _)) if e.text == format!("{base}{ins}") => base.clone(),
+                    Some((base, ins, ..)) if e.text == format!("{base}{ins}") => base.clone(),
                     _ => e.text.clone(),
                 };
                 let ins = format!("{}{}", canvas::col_name(c), mr + 1);
                 e.text = format!("{base}{ins}");
                 e.focus = true;
-                app.canvas.pick = Some((base, ins, (r, c)));
+                app.canvas.pick = Some((base, ins, (r, c), id));
             }
             pr.picked = true;
             TOUCH.with(|t| t.borrow_mut().press = Some(pr));
@@ -422,7 +422,7 @@ fn drag(app: &mut App, p: Pos2) {
     }
     if picked {
         // a range: from the cell the press picked to the one under the finger
-        let (Some((base, _, from_cell)), Some(e)) = (app.canvas.pick.clone(), app.canvas.edit.as_ref()) else { return };
+        let (Some((base, _, from_cell, _)), Some(e)) = (app.canvas.pick.clone(), app.canvas.edit.as_ref()) else { return };
         let Some((id, r, c)) = cell_at(app, s) else { return };
         if id != e.table {
             return;
@@ -435,7 +435,7 @@ fn drag(app: &mut App, p: Pos2) {
         if let Some(e) = app.canvas.edit.as_mut() {
             e.text = format!("{base}{ins}");
         }
-        app.canvas.pick = Some((base, ins, from_cell));
+        app.canvas.pick = Some((base, ins, from_cell, id));
         return;
     }
     let others = |app: &App, id: ObjId| -> Vec<kn_ui::snap::Bx> {
@@ -654,7 +654,10 @@ pub fn overlays(app: &mut App) -> Value {
     let mut refs = Vec::new();
     if let Some(e) = app.canvas.edit.as_ref().filter(|e| e.text.trim_start().starts_with('=')) {
         if let Some((_, g)) = gs.iter().find(|g| g.0 == e.table) {
-            for (i, (m0, c0, m1, c1)) in canvas::formula_refs(&e.text).into_iter().enumerate() {
+            for (i, (table, (m0, c0, m1, c1))) in canvas::formula_refs(&e.text).into_iter().enumerate() {
+                if table.is_some() {
+                    continue;
+                }
                 let (a, b) = (app.vrow(e.table, m0), app.vrow(e.table, m1));
                 let (r0, r1) = (a.min(b), a.max(b));
                 if (r1 as usize) < g.ys.len() - 1 && (c1 as usize) < g.xs.len() - 1 {

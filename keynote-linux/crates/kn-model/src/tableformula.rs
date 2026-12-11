@@ -9,13 +9,15 @@
 //!   record and a back dependency at the cell's real coordinates, plus the same in its tiles.
 //!
 //! Keynote picks the range: the numbers above in the column, else the ones to the left in the
-//! row. Results are recalculated whenever a cell of the table changes.
+//! row. Results are recalculated whenever a cell of the table changes, and so are those of
+//! formulas in other tables that read it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kn_format::{Archive, Msg, ObjId};
 
 use crate::edit::History;
+use crate::formula::{Node, TableUid};
 use crate::table::CellValue;
 use crate::tablecells::{list_add, record_formula, CellInput};
 use crate::Document;
@@ -228,10 +230,106 @@ impl Document {
         (col > left).then(|| (row, left, row, col - 1))
     }
 
+    /// Every table with a calculation engine: (drawable, formula owner uid, internal owner id).
+    pub(crate) fn formula_tables(&self) -> Vec<(ObjId, TableUid, u64)> {
+        let infos: Vec<ObjId> = self.file.objects_of("TST.TableInfoArchive").map(|(id, _)| id).collect();
+        infos.into_iter().filter_map(|t| self.merge_ctx(t).map(|cx| (t, cx.table_uuid, cx.table_owner))).collect()
+    }
+
+    /// A table's sheet (or slide), the sheet's name and the table's name.
+    fn table_place(&self, table: ObjId) -> (Option<ObjId>, String, String) {
+        let info = self.file.obj(table);
+        let parent = info.and_then(|m| m.find_super("TSD.DrawableArchive")).and_then(|d| d.ref_id("parent"));
+        let sheet = parent.and_then(|p| self.file.obj(p)).and_then(|p| p.str("name")).unwrap_or("").to_string();
+        let name = info.and_then(|m| m.ref_id("tableModel")).and_then(|m| self.file.obj(m)).and_then(|m| m.str("table_name")).unwrap_or("").to_string();
+        (parent, sheet, name)
+    }
+
+    /// The table a formula in `from` names ("Table 2", or "Sheet 2" and "Table 1"): names match
+    /// without regard to case; without a sheet, a table on `from`'s own sheet comes first.
+    pub fn find_table(&self, from: ObjId, sheet: Option<&str>, name: &str) -> Result<ObjId, String> {
+        let same = |a: &str, b: &str| a.trim().to_lowercase() == b.trim().to_lowercase();
+        let here = self.table_place(from).0;
+        let named: Vec<(ObjId, Option<ObjId>, String)> = self
+            .formula_tables()
+            .into_iter()
+            .filter_map(|(t, ..)| {
+                let (parent, s, n) = self.table_place(t);
+                same(&n, name).then_some((t, parent, s))
+            })
+            .collect();
+        if let Some(sheet) = sheet {
+            return named.iter().find(|x| same(&x.2, sheet)).map(|x| x.0).ok_or(format!("there's no table named “{name}” on a sheet named “{sheet}”"));
+        }
+        if let Some(x) = named.iter().find(|x| x.1 == here && here.is_some()) {
+            return Ok(x.0);
+        }
+        match named.as_slice() {
+            [] => Err(format!("there's no table named “{name}”")),
+            [x] => Ok(x.0),
+            _ => Err(format!("more than one table is named “{name}”: put its sheet's name first (Sheet 2::{}::B2)", crate::formula::quote_name(name))),
+        }
+    }
+
+    /// How a formula in `from` names table `to`: "Table 2" on the same sheet, else "Sheet 2::Table 1".
+    pub fn table_ref_name(&self, from: ObjId, to: ObjId) -> String {
+        let (here, _, _) = self.table_place(from);
+        let (there, sheet, name) = self.table_place(to);
+        if there == here || sheet.is_empty() {
+            crate::formula::quote_name(&name)
+        } else {
+            format!("{}::{}", crate::formula::quote_name(&sheet), crate::formula::quote_name(&name))
+        }
+    }
+
+    /// The table whose formula owner uid is `uid`.
+    pub(crate) fn table_of_uid(&self, uid: TableUid) -> Option<ObjId> {
+        self.formula_tables().into_iter().find(|x| x.1 == uid).map(|x| x.0)
+    }
+
+    /// The values a formula of `table` reads: its own cells, and those of each other table
+    /// the nodes name in a band of rows of its own (see [`crate::formula::BAND_ROWS`]).
+    pub(crate) fn formula_values<'a>(&self, table: ObjId, nodes: impl IntoIterator<Item = &'a Node>) -> (HashMap<(u32, u32), CellValue>, HashMap<TableUid, u32>) {
+        let mut values = self.cell_values(table);
+        let mut bands = HashMap::new();
+        let mut want: Vec<TableUid> = nodes
+            .into_iter()
+            .filter_map(|n| match n {
+                Node::XRef { table, .. } | Node::XRange { table, .. } => Some(*table),
+                _ => None,
+            })
+            .collect();
+        if want.is_empty() {
+            return (values, bands);
+        }
+        want.sort();
+        want.dedup();
+        let all = self.formula_tables();
+        if let Some(own) = all.iter().find(|x| x.0 == table) {
+            bands.insert(own.1, 0);
+        }
+        let mut next = 1u32;
+        for uid in want {
+            if bands.contains_key(&uid) || next >= u32::MAX / crate::formula::BAND_ROWS {
+                continue;
+            }
+            let Some(&(t, ..)) = all.iter().find(|x| x.1 == uid) else { continue };
+            for ((r, c), v) in self.cell_values(t) {
+                if r < crate::formula::BAND_ROWS {
+                    values.insert((r + next * crate::formula::BAND_ROWS, c), v);
+                }
+            }
+            bands.insert(uid, next);
+            next += 1;
+        }
+        (values, bands)
+    }
+
     /// The formula in (row, col) as text, e.g. "=SUM(B2:B4)", for the ones we understand.
     pub fn formula_text(&self, table: ObjId, row: u32, col: u32) -> Option<String> {
         let key = self.formula_cells(table).into_iter().find(|(rc, _)| *rc == (row, col))?.1;
-        if let Some(t) = self.formula_entry(table, key).and_then(crate::formula::read_nodes).and_then(|n| crate::formula::to_text(&n, row, col)) {
+        let name = |uid: TableUid| self.table_of_uid(uid).map(|t| self.table_ref_name(table, t));
+        if let Some(t) = self.formula_entry(table, key).and_then(crate::formula::read_nodes).and_then(|n| crate::formula::to_text_with(&n, row, col, &name)) {
             return Some(t);
         }
         let (func, b) = parse(self.formula_entry(table, key)?, row, col)?;
@@ -267,9 +365,21 @@ impl Document {
         self.insert_formula_over(h, table, row, col, func, b)
     }
 
-    /// A typed formula such as "=SUM(B2:B4)", "=average(a5:c5)" or "=MAX(C2)" into (row, col).
+    /// A typed formula such as "=SUM(B2:B4)", "=average(a5:c5)", "=MAX(C2)" or
+    /// "=Table 2::B2*2" into (row, col).
     pub fn set_formula_text(&mut self, h: &mut History, table: ObjId, row: u32, col: u32, text: &str) -> Result<(), kn_format::Error> {
-        let nodes = crate::formula::parse(text, row, col).map_err(kn_format::Error::Invalid)?;
+        let uid_of = |t: ObjId| self.merge_ctx(t).map(|cx| cx.table_uuid).ok_or_else(|| "that table's cells can't be used in formulas".to_string());
+        let nodes = crate::formula::parse_in(text, row, col, &|sheet, name| self.find_table(table, sheet, name).and_then(uid_of)).map_err(kn_format::Error::Invalid)?;
+        // this table named by its own name: an ordinary reference
+        let own = self.merge_ctx(table).map(|cx| cx.table_uuid);
+        let nodes: Vec<Node> = nodes
+            .into_iter()
+            .map(|n| match n {
+                Node::XRef { table, row, col } if Some(table) == own => Node::Ref { row, col },
+                Node::XRange { table, r0, c0, r1, c1 } if Some(table) == own => Node::Range { r0, c0, r1, c1 },
+                n => n,
+            })
+            .collect();
         let (cells, ranges) = crate::formula::precedents(&nodes, row, col);
         if cells.contains(&(row, col)) || ranges.iter().any(|b| b.0 <= row && row <= b.2 && b.1 <= col && col <= b.3) {
             return Err(kn_format::Error::Invalid("the formula can't refer to its own cell".into()));
@@ -296,7 +406,8 @@ impl Document {
         let list = self.formula_list(table).ok_or(err("this table has no formula list"))?;
         // (any row: records past row 128 / column 32 go in the engine tiles covering them,
         // cell_record_tile)
-        let value = crate::formula::eval_with(nodes, row, col, &self.cell_values(table), &self.remote_values());
+        let (values, bands) = self.formula_values(table, nodes);
+        let value = crate::formula::eval_tables(nodes, row, col, &values, &self.remote_values(), &bands);
 
         // the formula entry
         self.touch(h, list);
@@ -322,6 +433,19 @@ impl Document {
         let err = |s: &str| kn_format::Error::Invalid(s.into());
         let cx = self.merge_ctx(table).ok_or(err("this table's formulas can't be edited"))?;
         let (cells, ranges) = crate::formula::precedents(nodes, row, col);
+        // other tables' cells: edges with their table's owner, ranges in that owner's tile
+        let owners: HashMap<TableUid, u64> = self.formula_tables().into_iter().map(|x| (x.1, x.2)).collect();
+        let (mut xcells, mut ranges) = (Vec::new(), ranges.into_iter().map(|b| (cx.table_owner, b)).collect::<Vec<_>>());
+        for (uid, b, single) in crate::formula::cross_precedents(nodes, row, col) {
+            let Some(&o) = owners.get(&uid) else { continue };
+            if single {
+                xcells.push((b.0, b.1, o));
+            } else {
+                ranges.push((o, b));
+            }
+        }
+        xcells.sort();
+        xcells.dedup();
         let file = self.file.file_of(cx.table_deps).ok_or(err("no calculation engine file"))?.to_string();
         let owner = cx.table_owner;
         self.structural(h, &[cx.engine, cx.table_deps], |k| {
@@ -336,6 +460,11 @@ impl Document {
                     e.set_u64s("edge_without_owner_rows", &cells.iter().map(|c| u64::from(c.0)).collect::<Vec<_>>());
                     e.set_u64s("edge_without_owner_columns", &cells.iter().map(|c| u64::from(c.1)).collect::<Vec<_>>());
                 }
+                if !xcells.is_empty() {
+                    e.set_u64s("edge_with_owner_rows", &xcells.iter().map(|c| u64::from(c.0)).collect::<Vec<_>>());
+                    e.set_u64s("edge_with_owner_columns", &xcells.iter().map(|c| u64::from(c.1)).collect::<Vec<_>>());
+                    e.set_u64s("internal_owner_id_for_edge", &xcells.iter().map(|c| c.2).collect::<Vec<_>>());
+                }
             };
             if let Some(m) = k.obj_mut(ct) {
                 let rec = m.push_new("cell_records");
@@ -344,10 +473,10 @@ impl Document {
                 edges(rec);
                 row_major(m, "cell_records");
             }
-            if !ranges.is_empty() {
-                let rt = tile(k, cx.table_deps, &file, false, owner);
+            for (to, b) in &ranges {
+                let rt = tile(k, cx.table_deps, &file, false, *to);
                 if let Some(m) = k.obj_mut(rt) {
-                    for b in &ranges {
+                    {
                         let ft = m.push_new("from_to_range");
                         let from = ft.msg_mut_or_create("from_coord");
                         from.set_u64("column", u64::from(col));
@@ -373,7 +502,8 @@ impl Document {
                 rec.set_u64("row", u64::from(row));
                 edges(rec);
                 row_major(deps, "cell_record");
-                for b in &ranges {
+                // (back dependencies only for this table's own ranges)
+                for (_, b) in ranges.iter().filter(|(to, _)| *to == owner) {
                     let back = d.msg_mut_or_create("range_dependencies").push_new("back_dependency");
                     back.set_u64("cell_coord_row", u64::from(row));
                     back.set_u64("cell_coord_column", u64::from(col));
@@ -389,7 +519,66 @@ impl Document {
             k.refresh_refs(cx.table_deps);
             k.ensure_external_refs(&file);
         });
+        self.refresh_table_refs(h, table, None);
         Ok(())
+    }
+
+    /// The table's list of the other tables its formulas read, each with the cells of those
+    /// formulas (uuid_references.table_refs, Numbers N9); `skip`: a formula on its way out.
+    fn refresh_table_refs(&mut self, h: &mut History, table: ObjId, skip: Option<(u32, u32)>) {
+        let Some(cx) = self.merge_ctx(table) else { return };
+        let mut by: BTreeMap<TableUid, BTreeMap<u32, Vec<u32>>> = BTreeMap::new();
+        for ((r, c), key) in self.formula_cells(table) {
+            if Some((r, c)) == skip {
+                continue;
+            }
+            let Some(f) = self.formula_entry(table, key).and_then(|f| f.msg("AST_node_array")) else { continue };
+            for uid in f.msgs("AST_node").filter_map(crate::formula::cross_uid) {
+                by.entry(uid).or_default().entry(c).or_default().push(r);
+            }
+        }
+        let had = self.file.obj(cx.table_deps).and_then(|d| d.msg("uuid_references")).is_some_and(|u| u.has("table_refs"));
+        if by.is_empty() && !had {
+            return;
+        }
+        let mut refs = Vec::new();
+        for ((lo, hi), cols) in by {
+            let mut tr = Msg::new("TSCE.UuidReferencesArchive.TableRef");
+            let id = tr.msg_mut_or_create("owner_uuid");
+            id.set_u64("lower", lo);
+            id.set_u64("upper", hi);
+            let set = tr.msg_mut_or_create("coord_set");
+            for (c, mut rows) in cols {
+                rows.sort();
+                rows.dedup();
+                let ce = set.push_new("column_entries");
+                ce.set_u64("column", u64::from(c));
+                let rs = ce.msg_mut_or_create("row_set");
+                // runs of rows: begin, and the last row when there are more
+                let mut i = 0;
+                while i < rows.len() {
+                    let mut j = i;
+                    while j + 1 < rows.len() && rows[j + 1] == rows[j] + 1 {
+                        j += 1;
+                    }
+                    let e = rs.push_new("entries");
+                    e.set_i64("range_begin", i64::from(rows[i]));
+                    if j > i {
+                        e.set_i64("range_end", i64::from(rows[j]));
+                    }
+                    i = j + 1;
+                }
+            }
+            refs.push(tr);
+        }
+        self.touch(h, cx.table_deps);
+        if let Some(d) = self.file.obj_mut(cx.table_deps) {
+            let u = d.msg_mut_or_create("uuid_references");
+            u.remove("table_refs");
+            for tr in refs {
+                u.push_msg("table_refs", tr);
+            }
+        }
     }
 
     /// Remove the calculation-engine records of the formula that was in (row, col).
@@ -452,20 +641,79 @@ impl Document {
             }
             k.refresh_refs(cx.table_deps);
         });
+        self.refresh_table_refs(h, table, Some((row, col)));
     }
 
-    /// Recalculate the table's formulas we understand and store the new results.
+    /// Recalculate the table's formulas we understand and store the new results, then those
+    /// of the tables whose formulas read it, again while results change (a few rounds at most
+    /// per table, so formulas reading each other in a circle don't go round forever).
     pub fn recalc_formulas(&mut self, h: &mut History, table: ObjId) {
+        let mut todo = std::collections::VecDeque::from([table]);
+        let mut runs: HashMap<ObjId, u32> = HashMap::new();
+        while let Some(t) = todo.pop_front() {
+            let n = runs.entry(t).or_default();
+            if *n >= 4 {
+                continue;
+            }
+            *n += 1;
+            // (the first table's cells changed even when its formulas didn't)
+            if self.recalc_table(h, t) > 0 || t == table && *runs.get(&t).unwrap_or(&0) == 1 {
+                for d in self.cross_dependents(t) {
+                    if !todo.contains(&d) {
+                        todo.push_back(d);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The other tables with formulas that read `table`.
+    pub(crate) fn cross_dependents(&self, table: ObjId) -> Vec<ObjId> {
+        let Some(uid) = self.merge_ctx(table).map(|cx| cx.table_uuid) else { return Vec::new() };
+        self.cross_tables().into_iter().filter(|(t, uids)| *t != table && uids.contains(&uid)).map(|(t, _)| t).collect()
+    }
+
+    /// The tables with formulas that read other tables, with the tables they read.
+    fn cross_tables(&self) -> Vec<(ObjId, HashSet<TableUid>)> {
+        let infos: Vec<ObjId> = self.file.objects_of("TST.TableInfoArchive").map(|(id, _)| id).collect();
+        infos
+            .into_iter()
+            .filter_map(|t| {
+                let list = self.file.obj(self.formula_list(t)?)?;
+                let uids: HashSet<TableUid> = list.msgs("entries").filter_map(|e| e.msg("formula")?.msg("AST_node_array")).flat_map(|a| a.msgs("AST_node").filter_map(crate::formula::cross_uid)).collect();
+                (!uids.is_empty()).then_some((t, uids))
+            })
+            .collect()
+    }
+
+    /// Recalculate every formula that reads another table (and the rest of its table), until
+    /// the results settle. Returns the number of cells changed.
+    pub fn recalc_cross_tables(&mut self, h: &mut History) -> usize {
+        let tables: Vec<ObjId> = self.cross_tables().into_iter().map(|(t, _)| t).collect();
+        let mut changed = 0;
+        for _ in 0..4 {
+            let n: usize = tables.iter().map(|t| self.recalc_table(h, *t)).sum();
+            changed += n;
+            if n == 0 {
+                break;
+            }
+        }
+        changed
+    }
+
+    /// Recalculate one table's formulas; the number of cells changed.
+    fn recalc_table(&mut self, h: &mut History, table: ObjId) -> usize {
         // (the document's stored quotes, once)
         let remote = self.remote_values();
+        let mut count = 0;
         // a few passes so formulas reading other formulas settle
         for _ in 0..4 {
-            let values = self.cell_values(table);
+            let formulas: Vec<((u32, u32), u32, Vec<Node>)> = self.formula_cells(table).into_iter().filter_map(|(rc, key)| Some((rc, key, self.formula_entry(table, key).and_then(crate::formula::read_nodes)?))).collect();
+            let (values, bands) = self.formula_values(table, formulas.iter().flat_map(|f| f.2.iter()));
             let mut changed = false;
-            for ((row, col), key) in self.formula_cells(table) {
-                let Some(nodes) = self.formula_entry(table, key).and_then(crate::formula::read_nodes) else { continue };
+            for ((row, col), key, nodes) in formulas {
                 let percent = matches!(nodes.last(), Some(crate::formula::Node::Percent));
-                let input = match crate::formula::eval_with(&nodes, row, col, &values, &remote) {
+                let input = match crate::formula::eval_tables(&nodes, row, col, &values, &remote, &bands) {
                     crate::formula::Value::Num(v) if percent => CellInput::FormulaPercent(v, key),
                     crate::formula::Value::Num(v) => CellInput::Formula(v, key),
                     crate::formula::Value::Text(t) => CellInput::FormulaText(t, key),
@@ -479,12 +727,14 @@ impl Document {
                 };
                 if !same && self.set_cell(h, table, row, col, &input).is_ok() {
                     changed = true;
+                    count += 1;
                 }
             }
             if !changed {
                 break;
             }
         }
+        count
     }
 }
 

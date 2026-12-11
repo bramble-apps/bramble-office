@@ -171,6 +171,12 @@ pub fn shift_formula(text: &str, dr: i64, dc: i64) -> String {
             continue;
         }
         let starts_ref = !in_str && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == '_' || b[i - 1] == '.'));
+        // a table or sheet name ("Table 2::", "Q1::") stays as it is
+        if let Some((_, n)) = starts_ref.then(|| crate::formula::name_part(&b, i)).flatten() {
+            out.extend(&b[i..i + n]);
+            i += n;
+            continue;
+        }
         if starts_ref {
             // [$]LETTERS[$]DIGITS, not followed by a letter, digit or "("
             let mut j = i;
@@ -2092,6 +2098,13 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn shifted_formulas_keep_table_names() {
+        assert_eq!(shift_formula("=B2+$C$3", 1, 1), "=C3+$C$3");
+        assert_eq!(shift_formula("=T2::B2×2+Sheet 2::Q1 Sales::A1", 2, 0), "=T2::B4×2+Sheet 2::Q1 Sales::A3");
+        assert_eq!(shift_formula("=SUM('Q1-Sales'::B2:B5)", 0, 1), "=SUM('Q1-Sales'::C2:C5)");
     }
 
     #[test]

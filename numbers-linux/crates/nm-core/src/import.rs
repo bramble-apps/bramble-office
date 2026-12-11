@@ -81,6 +81,16 @@ pub fn take_warnings() -> Vec<String> {
 
 /// Size table `info` to the fields (at least 2 × 1) and fill it; the first row is the header.
 pub fn fill_table(doc: &mut Document, h: &mut History, info: kn_format::ObjId, rows: &[Vec<Field>], name: &str) -> Result<(), kn_format::Error> {
+    let formulas = fill_values(doc, h, info, rows, name)?;
+    set_formulas(doc, h, info, &formulas)
+}
+
+/// A formula waiting for its table's values: (row, column, formula, the value it showed).
+type Pending = (u32, u32, String, String);
+
+/// [`fill_table`] without the formulas: they are returned, to be set once the values (of
+/// every table they may read) are in.
+fn fill_values(doc: &mut Document, h: &mut History, info: kn_format::ObjId, rows: &[Vec<Field>], name: &str) -> Result<Vec<Pending>, kn_format::Error> {
     if rows.len() > MAX_ROWS {
         WARNINGS.with(|w| w.borrow_mut().push(format!("{name}: only the first {MAX_ROWS} of {} rows were imported", rows.len())));
     }
@@ -120,21 +130,26 @@ pub fn fill_table(doc: &mut Document, h: &mut History, info: kn_format::ObjId, r
                 continue;
             }
             match &f.formula {
-                Some(src) if ri > 0 => formulas.push((ri as u32, ci as u32, src, &f.shown)),
+                Some(src) if ri > 0 => formulas.push((ri as u32, ci as u32, src.clone(), f.shown.clone())),
                 _ if !f.shown.is_empty() => doc.set_cell(h, info, ri as u32, ci as u32, &CellInput::parse(&f.shown))?,
                 _ => {}
             }
-        }
-    }
-    for (r, c, src, shown) in formulas {
-        if doc.set_formula_text(h, info, r, c, src).is_err() && !shown.is_empty() {
-            doc.set_cell(h, info, r, c, &CellInput::parse(shown))?;
         }
     }
     if let Some(model) = doc.file.obj(info).and_then(|m| m.ref_id("tableModel")) {
         doc.touch(h, model);
         if let Some(m) = doc.file.obj_mut(model) {
             m.set_str("table_name", name);
+        }
+    }
+    Ok(formulas)
+}
+
+/// Set the formulas [`fill_values`] left; one that can't be read keeps the value it showed.
+fn set_formulas(doc: &mut Document, h: &mut History, info: kn_format::ObjId, formulas: &[Pending]) -> Result<(), kn_format::Error> {
+    for (r, c, src, shown) in formulas {
+        if doc.set_formula_text(h, info, *r, *c, src).is_err() && !shown.is_empty() {
+            doc.set_cell(h, info, *r, *c, &CellInput::parse(shown))?;
         }
     }
     Ok(())
@@ -149,7 +164,9 @@ pub fn workbook_from_sheets(sheets: &[(String, String, Vec<Vec<Field>>)]) -> Res
     let (donor, dinfo) = crate::sheets::blank_donor()?;
     doc.begin(&mut h, "Import");
     let first_sheet = crate::sheets::sheet_ids(&doc)[0];
-    for (i, (sname, tname, rows)) in sheets.iter().enumerate() {
+    // every sheet and table first, named: a formula may read a later sheet's table
+    let mut infos = Vec::new();
+    for (i, (sname, tname, _)) in sheets.iter().enumerate() {
         let (sheet, info) = if i == 0 {
             let info = doc.file.first_of("TST.TableInfoArchive").map(|(id, _)| id).ok_or(kn_format::Error::Invalid("Blank has no table".into()))?;
             (first_sheet, info)
@@ -159,8 +176,19 @@ pub fn workbook_from_sheets(sheets: &[(String, String, Vec<Vec<Field>>)]) -> Res
             (s, t)
         };
         crate::sheets::rename_sheet(&mut doc, &mut h, sheet, sname);
-        fill_table(&mut doc, &mut h, info, rows, tname)?;
+        crate::sheets::rename_table(&mut doc, &mut h, info, tname);
+        infos.push(info);
     }
+    // every table's values, then the formulas (they may read any table)
+    let mut pending = Vec::new();
+    for ((_, tname, rows), info) in sheets.iter().zip(infos) {
+        pending.push((info, fill_values(&mut doc, &mut h, info, rows, tname)?));
+    }
+    for (info, formulas) in pending {
+        set_formulas(&mut doc, &mut h, info, &formulas)?;
+    }
+    // formulas reading formulas set after them
+    doc.recalc_cross_tables(&mut h);
     doc.end(&mut h);
     doc.dirty = true;
     Ok(Workbook { doc })
