@@ -2189,11 +2189,15 @@ impl App {
         }
     }
 
-    /// Toolbar Table: a new table below everything on the sheet.
+    /// Toolbar Table: a new table below everything on the sheet, its name and (selected) column
+    /// letters bar clear of what's above it.
     pub fn insert_table(&mut self, style: usize) {
         crate::canvas::commit(self);
+        // (the sheet as it is now: a table inserted just before must count, or the next one
+        // lands on it)
+        self.refresh();
         let Some(sheet) = self.sheets().get(self.sheet).map(|s| s.id) else { return };
-        let (x, y) = self.drawables.iter().map(crate::tiles::frame).fold((0f32, 0f32), |(x, y), g| (x.min(g.x), y.max(g.y + g.h + 40.0)));
+        let (x, y) = self.drawables.iter().map(crate::tiles::frame).fold((0f32, 0f32), |(x, y), g| (x.min(g.x), y.max(g.y + g.h + 40.0 + 26.0 + 24.0)));
         let donor = match nm_core::sheets::table_style_donor(style) {
             Ok(d) => d,
             Err(e) => return self.notify(format!("Couldn't insert a table: {e}")),

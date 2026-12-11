@@ -699,6 +699,23 @@ mod tests {
         assert_eq!(m.map(|m| (m.row, m.rows)), Some((5, 2)));
     }
 
+    /// Tables inserted one after another (#29): each below the last, its name and column
+    /// letters bar clear of the table above, none on top of another.
+    #[test]
+    fn inserted_tables_dont_overlap() {
+        let mut a = app();
+        a.insert_table(0);
+        a.insert_table(0);
+        a.refresh();
+        let mut frames: Vec<nm_core::kn_model::Geometry> = a.drawables.iter().filter(|d| matches!(d.kind, nm_core::kn_model::DrawableKind::Table(_))).map(crate::tiles::frame).collect();
+        assert_eq!(frames.len(), 3);
+        frames.sort_by(|x, y| x.y.total_cmp(&y.y));
+        for w in frames.windows(2) {
+            // (26 for the name, 24 for the bar above it)
+            assert!(w[1].y - (w[0].y + w[0].h) >= 26.0 + 24.0, "{:?} then {:?}", w[0], w[1]);
+        }
+    }
+
     /// Cells copied from one table into another: values, formats and fills.
     #[test]
     fn cross_table() {
