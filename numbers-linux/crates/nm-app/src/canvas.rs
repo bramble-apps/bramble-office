@@ -1552,11 +1552,19 @@ fn editor(app: &mut App, ui: &mut egui::Ui, r: Rect) {
         _ => egui::Align::Min,
     };
     // Shift+Return (the suite's way) or Option+Return (Numbers'): a line break in the cell;
-    // Return ends the edit (in a formula Shift+Return ends it too). Taken before the field sees them
+    // Return ends the edit (in a formula Shift+Return ends it too). Taken before the field sees them.
+    // Settings > Shortcuts can make Return a line break and Alt+Return commit (CELL_ENTER,
+    // CELL_ALT_ENTER); in a formula Return commits whichever it is
     let formula = app.canvas.edit.as_ref().is_some_and(|e| e.text.trim_start().starts_with('='));
-    let alt_enter = ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::Enter) | (!formula && i.consume_key(egui::Modifiers::SHIFT, egui::Key::Enter)));
+    let (cell_enter, cell_alt) = (app.settings.cell_enter, app.settings.cell_alt_enter);
+    let alt = ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::Enter));
+    let shift_enter = !alt && ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::Enter));
+    let plain = !alt && !shift_enter && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+    let alt_enter = (alt && cell_alt == 0) || (!formula && (shift_enter || (plain && cell_enter == 2)));
     let shift = ui.input(|i| i.modifiers.shift);
-    let enter = !alt_enter && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) | i.consume_key(egui::Modifiers::SHIFT, egui::Key::Enter));
+    let enter = !alt_enter && (alt || shift_enter || plain);
+    // where the committing key goes: 1 down, 2 right, 3 nowhere (CELL_ALT_ENTER's numbers)
+    let enter_to = if alt && cell_alt != 0 { cell_alt } else if plain && cell_enter == 1 { 2 } else { 1 };
     let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
     let tab_key = app.canvas.tab.take();
     let (tab, shift) = (tab_key.is_some(), shift || tab_key == Some(true));
@@ -1871,9 +1879,30 @@ fn editor(app: &mut App, ui: &mut egui::Ui, r: Rect) {
         commit(app);
         tab_move(app, shift);
     } else if enter {
-        // Return (and Shift+Return: Numbers moves down for both) commits and goes down
+        // Return (and Shift+Return: Numbers moves down for both) commits and goes down, or as
+        // Settings > Shortcuts says (right, or staying)
         commit(app);
-        return_move(app);
+        match enter_to {
+            2 => {
+                app.canvas.return_col = None;
+                move_cursor(app, 0, 1, false);
+            }
+            3 => {}
+            _ => return_move(app),
+        }
+    }
+}
+
+/// Return on a selected cell (not typing): down (Numbers), right, or editing it, as Settings >
+/// Shortcuts says (SELECTED_ENTER).
+pub(crate) fn selected_enter(app: &mut App) {
+    match app.settings.selected_enter {
+        1 => {
+            app.canvas.return_col = None;
+            move_cursor(app, 0, 1, false);
+        }
+        2 => start_edit(app, None),
+        _ => return_move(app),
     }
 }
 
@@ -2271,7 +2300,7 @@ pub fn shortcuts(app: &mut App, ctx: &egui::Context) {
         tab_move(app, back);
     }
     if pressed(Key::Enter) {
-        return_move(app);
+        selected_enter(app);
     }
     if pressed(Key::F2) {
         start_edit(app, None);

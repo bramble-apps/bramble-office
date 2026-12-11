@@ -185,49 +185,7 @@ fn linux_shortcut(mac: &str) -> Option<String> {
 /// The keyboard shortcut of a shortcut text ("Ctrl+Shift+Z"); None for ones that use Super
 /// (the desktop keeps those) or keys egui can't tell apart.
 fn keyboard(s: &str) -> Option<KeyboardShortcut> {
-    let mut m = Modifiers::NONE;
-    let mut key = None;
-    for p in s.split('+').filter(|p| !p.is_empty()) {
-        match p {
-            "Ctrl" => m |= Modifiers::COMMAND,
-            "Alt" => m |= Modifiers::ALT,
-            "Shift" => m |= Modifiers::SHIFT,
-            "Super" => return None,
-            k => key = Some(k),
-        }
-    }
-    // "Ctrl++" splits into an empty last part
-    let key = key.unwrap_or(if s.ends_with('+') { "+" } else { "" });
-    let k = match key {
-        "Backspace" => Key::Backspace,
-        "Delete" => Key::Delete,
-        "Enter" => Key::Enter,
-        "Tab" => Key::Tab,
-        "Left" => Key::ArrowLeft,
-        "Right" => Key::ArrowRight,
-        "Up" => Key::ArrowUp,
-        "Down" => Key::ArrowDown,
-        "+" => Key::Plus,
-        "-" => Key::Minus,
-        "=" => Key::Equals,
-        "." => Key::Period,
-        "," => Key::Comma,
-        "\\" => Key::Backslash,
-        "[" => Key::OpenBracket,
-        "]" => Key::CloseBracket,
-        ";" => Key::Semicolon,
-        "`" => Key::Backtick,
-        "{" => {
-            m |= Modifiers::SHIFT;
-            Key::OpenBracket
-        }
-        "}" => {
-            m |= Modifiers::SHIFT;
-            Key::CloseBracket
-        }
-        k => Key::from_name(k)?,
-    };
-    Some(KeyboardShortcut::new(m, k))
+    kn_ui::keys::Chord::parse(s).map(|c| c.shortcut())
 }
 
 /// Whether the cursor cell wraps its text.
@@ -250,7 +208,8 @@ fn help_page() {
             if i.children.is_empty() {
                 let name = command_name(parent, &i.label);
                 if implemented(&name) {
-                    out.push_str(&format!("<tr><td>{}</td><td class=k>{}</td></tr>", name.replace('&', "&amp;").replace('<', "&lt;"), i.shortcut.clone().unwrap_or_default()));
+                    let key = kn_ui::keys::active(&name, default_shortcut(&name, i).as_deref()).unwrap_or_default();
+                    out.push_str(&format!("<tr><td>{}</td><td class=k>{}</td></tr>", name.replace('&', "&amp;").replace('<', "&lt;"), key));
                 }
             } else {
                 rows(&i.children, &i.label, out);
@@ -1148,12 +1107,7 @@ fn item_ui(app: &mut App, ui: &mut egui::Ui, parent: &str, item: &Item, indent: 
     let name = command_name(parent, &item.label);
     let label = shown_label(app, &name, &item.label);
     let mut b = egui::Button::new(atoms(label, indent));
-    let shortcut = match name.as_str() {
-        "Font > Bigger" | "Font > Smaller" => None,
-        "Zoom > Zoom In" => Some("Ctrl++".to_string()),
-        "Zoom > Zoom Out" => Some("Ctrl+-".to_string()),
-        _ => item.shortcut.clone(),
-    };
+    let shortcut = kn_ui::keys::active(&name, default_shortcut(&name, item).as_deref());
     if let Some(s) = &shortcut {
         b = b.shortcut_text(s);
     }
@@ -1239,29 +1193,97 @@ pub fn menu_bar(app: &mut App, ui: &mut egui::Ui) -> f32 {
     right
 }
 
-/// Every shortcut in the menus: (shortcut, command), longest modifier sets first so that
-/// Ctrl+Shift+Z isn't taken by Ctrl+Z.
-fn shortcut_table() -> &'static [(KeyboardShortcut, String, String)] {
-    static T: OnceLock<Vec<(KeyboardShortcut, String, String)>> = OnceLock::new();
-    T.get_or_init(|| {
-        let mut out = Vec::new();
-        fn walk(items: &[Item], parent: &str, out: &mut Vec<(KeyboardShortcut, String, String)>) {
-            for it in items {
-                if !it.children.is_empty() {
-                    walk(&it.children, &it.label, out);
-                } else if let Some(s) = &it.shortcut {
-                    if let Some(k) = keyboard(s) {
-                        out.push((k, command_name(parent, &it.label), s.clone()));
-                    }
+/// A command's own shortcut, as its menu shows it (Bigger / Smaller have none: Ctrl+Plus and
+/// Ctrl+Minus zoom here).
+fn default_shortcut(name: &str, item: &Item) -> Option<String> {
+    match name {
+        "Font > Bigger" | "Font > Smaller" => None,
+        "Zoom > Zoom In" => Some("Ctrl++".to_string()),
+        "Zoom > Zoom Out" => Some("Ctrl+-".to_string()),
+        _ => item.shortcut.clone(),
+    }
+}
+
+/// Every menu command for Settings > Shortcuts, by menu, with its own shortcut; the ones that
+/// don't work yet are left off the page but still checked for conflicts.
+pub(crate) fn key_commands() -> Vec<kn_ui::keys::Command> {
+    fn walk(items: &[Item], parent: &str, top: &str, path: &str, out: &mut Vec<kn_ui::keys::Command>) {
+        for it in items {
+            if it.separator || it.label.is_empty() || it.label == "Open Recent" {
+                continue;
+            }
+            let label = if path.is_empty() { it.label.clone() } else { format!("{path} > {}", it.label) };
+            if !it.children.is_empty() {
+                walk(&it.children, &it.label, top, &label, out);
+                continue;
+            }
+            let name = command_name(parent, &it.label);
+            if out.iter().any(|c| c.name == name) {
+                continue;
+            }
+            let default = default_shortcut(&name, it);
+            let listed = implemented(&name) || default.is_some();
+            out.push(kn_ui::keys::Command { menu: top.to_string(), name, label, default, listed });
+        }
+    }
+    let mut out = Vec::new();
+    for m in menus() {
+        walk(&m.children, &m.label, &m.label, "", &mut out);
+    }
+    out
+}
+
+/// The keys tables and cells use outside the menus (for Settings > Shortcuts' conflicts).
+pub(crate) fn fixed_keys(s: &crate::settings::Settings) -> Vec<kn_ui::keys::Fixed> {
+    use kn_ui::keys::Fixed;
+    let alt_enter = crate::settings::CELL_ALT_ENTER[s.cell_alt_enter as usize].to_lowercase();
+    let mut out = vec![
+        Fixed::new("Alt+Enter", format!("is “{alt_enter}” while typing in a cell")),
+        Fixed::new("F2", "edits the selected cell"),
+    ];
+    for (k, what) in [("Down", "a row below"), ("Up", "a row above"), ("Right", "a column after"), ("Left", "a column before")] {
+        out.push(Fixed::new(&format!("Alt+{k}"), format!("adds {what} the selected cell")));
+        out.push(Fixed::new(&format!("Ctrl+{k}"), "goes to the table's edge"));
+        out.push(Fixed::new(&format!("Ctrl+Shift+{k}"), "selects to the table's edge"));
+    }
+    out
+}
+
+/// Every shortcut in the menus now (custom ones included): (shortcut, command, text), longest
+/// modifier sets first so that Ctrl+Shift+Z isn't taken by Ctrl+Z. Built again when the custom
+/// shortcuts change.
+fn shortcut_table() -> std::sync::Arc<Vec<(KeyboardShortcut, String, String)>> {
+    type Table = std::sync::Arc<Vec<(KeyboardShortcut, String, String)>>;
+    static T: std::sync::Mutex<Option<(u64, Table)>> = std::sync::Mutex::new(None);
+    let generation = kn_ui::keys::generation();
+    let mut t = T.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((g, table)) = t.as_ref() {
+        if *g == generation {
+            return table.clone();
+        }
+    }
+    let mut out = Vec::new();
+    fn walk(items: &[Item], parent: &str, out: &mut Vec<(KeyboardShortcut, String, String)>) {
+        for it in items {
+            if !it.children.is_empty() {
+                walk(&it.children, &it.label, out);
+                continue;
+            }
+            let name = command_name(parent, &it.label);
+            if let Some(s) = kn_ui::keys::active(&name, default_shortcut(&name, it).as_deref()) {
+                if let Some(k) = keyboard(&s) {
+                    out.push((k, name, s));
                 }
             }
         }
-        for m in menus() {
-            walk(&m.children, &m.label, &mut out);
-        }
-        out.sort_by_key(|(k, _, _)| std::cmp::Reverse(k.modifiers.shift as u8 + k.modifiers.alt as u8 + k.modifiers.command as u8));
-        out
-    })
+    }
+    for m in menus() {
+        walk(&m.children, &m.label, &mut out);
+    }
+    out.sort_by_key(|(k, _, _)| std::cmp::Reverse(k.modifiers.shift as u8 + k.modifiers.alt as u8 + k.modifiers.command as u8));
+    let table = std::sync::Arc::new(out);
+    *t = Some((generation, table.clone()));
+    table
 }
 
 /// The menu command a shortcut runs (Ctrl+letter from a front end's keyboard).
@@ -1276,21 +1298,24 @@ const TEXT_KEEPS: &[&str] = &["Cut", "Copy", "Paste", "Select All", "Deselect Al
 pub fn shortcuts(app: &mut App, ctx: &egui::Context) {
     let typing = app.canvas.edit.is_some() || app.canvas.editing.is_some() || ctx.egui_wants_keyboard_input();
     // Ctrl+Plus / Ctrl+= / Ctrl+Minus zoom the sheet (here they aren't Bigger / Smaller)
+    // (unless Settings > Shortcuts gave them others: then the table has them)
+    let custom = kn_ui::keys::active_custom;
     if !typing {
         let z = |k| KeyboardShortcut::new(Modifiers::COMMAND, k);
-        if ctx.input_mut(|i| i.consume_shortcut(&z(Key::Plus)) | i.consume_shortcut(&z(Key::Equals))) {
+        if !custom("Zoom > Zoom In") && ctx.input_mut(|i| i.consume_shortcut(&z(Key::Plus)) | i.consume_shortcut(&z(Key::Equals))) {
             run(app, ctx, "Zoom > Zoom In");
         }
-        if ctx.input_mut(|i| i.consume_shortcut(&z(Key::Minus))) {
+        if !custom("Zoom > Zoom Out") && ctx.input_mut(|i| i.consume_shortcut(&z(Key::Minus))) {
             run(app, ctx, "Zoom > Zoom Out");
         }
     }
-    for (k, name, _) in shortcut_table() {
-        if matches!(name.as_str(), "Font > Bigger" | "Font > Smaller") {
+    for (k, name, text) in shortcut_table().iter() {
+        if matches!(name.as_str(), "Zoom > Zoom In" | "Zoom > Zoom Out") && !custom(name) {
             continue;
         }
-        // keys the canvas handles itself (arrows, Delete, copy / paste events)
-        if matches!(name.as_str(), "Cut" | "Copy" | "Paste" | "Delete" | "Undo" | "Redo") {
+        // keys the canvas handles itself (arrows, Delete, copy / paste events); a custom
+        // shortcut for one of them is the menu's
+        if matches!(name.as_str(), "Cut" | "Copy" | "Paste" | "Delete" | "Undo" | "Redo") && !custom(name) {
             continue;
         }
         if typing && TEXT_KEEPS.contains(&name.as_str()) {
@@ -1302,7 +1327,8 @@ pub fn shortcuts(app: &mut App, ctx: &egui::Context) {
         if !enabled(app, name) {
             continue;
         }
-        if ctx.input_mut(|i| i.consume_shortcut(k)) {
+        let Some(chord) = kn_ui::keys::Chord::parse(text) else { continue };
+        if ctx.input_mut(|i| kn_ui::keys::consume(i, chord)) {
             run(app, ctx, name);
         }
     }
@@ -1318,11 +1344,12 @@ pub fn shortcuts_window(app: &mut App, ctx: &egui::Context) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             fn walk(ui: &mut egui::Ui, items: &[Item], parent: &str) {
                 for it in items {
+                    let name = command_name(parent, &it.label);
                     if !it.children.is_empty() {
                         walk(ui, &it.children, &it.label);
-                    } else if let Some(s) = &it.shortcut {
+                    } else if let Some(s) = &kn_ui::keys::active(&name, default_shortcut(&name, it).as_deref()) {
                         ui.horizontal(|ui| {
-                            ui.label(command_name(parent, &it.label));
+                            ui.label(name);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(egui::RichText::new(s).monospace()));
                         });
                     }
@@ -1330,10 +1357,10 @@ pub fn shortcuts_window(app: &mut App, ctx: &egui::Context) {
             }
             for m in menus() {
                 let mut any = false;
-                fn has(items: &[Item]) -> bool {
-                    items.iter().any(|i| i.shortcut.is_some() || has(&i.children))
+                fn has(items: &[Item], parent: &str) -> bool {
+                    items.iter().any(|i| if i.children.is_empty() { let n = command_name(parent, &i.label); kn_ui::keys::active(&n, default_shortcut(&n, i).as_deref()).is_some() } else { has(&i.children, &i.label) })
                 }
-                any |= has(&m.children);
+                any |= has(&m.children, &m.label);
                 if any {
                     ui.add_space(6.0);
                     ui.label(kn_ui::theme::bold(&m.label));
@@ -1342,10 +1369,13 @@ pub fn shortcuts_window(app: &mut App, ctx: &egui::Context) {
             }
             ui.add_space(6.0);
             ui.label(kn_ui::theme::bold("Cells"));
+            let st = &app.settings;
             for (k, what) in [
-                ("Return / Shift+Return", "Commit, move down / up"),
+                ("Enter", crate::settings::CELL_ENTER[st.cell_enter as usize]),
+                ("Enter (cell selected)", crate::settings::SELECTED_ENTER[st.selected_enter as usize]),
                 ("Tab / Shift+Tab", "Commit, move right / left"),
-                ("Alt+Return", "Line break in the cell"),
+                ("Alt+Enter", crate::settings::CELL_ALT_ENTER[st.cell_alt_enter as usize]),
+                ("Shift+Enter", "Line break in the cell"),
                 ("Alt+arrows", "Add a row / column next to the cell"),
                 ("Ctrl+arrows", "Go to the table's edge"),
                 ("Shift+arrows", "Extend the selection"),
@@ -2486,6 +2516,32 @@ mod tests {
         for c in IMPLEMENTED {
             assert!(names.iter().any(|n| n == c), "{c} is not in the menus");
         }
+    }
+
+    #[test]
+    fn shortcuts_page_commands_and_custom_keys() {
+        use kn_ui::keys::{check, Bindings, Chord};
+        let cmds = key_commands();
+        let bold = cmds.iter().find(|c| c.name == "Font > Bold").expect("Bold listed");
+        assert_eq!((bold.menu.as_str(), bold.label.as_str(), bold.default.as_deref()), ("Format", "Font > Bold", Some("Ctrl+B")));
+        // shown as the menu shows them
+        assert_eq!(cmds.iter().find(|c| c.name == "Zoom > Zoom In").and_then(|c| c.default.as_deref()), Some("Ctrl++"));
+        assert!(cmds.iter().all(|c| c.name != "Font > Bigger" || c.default.is_none()));
+        // Ctrl+B is Bold's; Alt+Enter and Ctrl+Down are the table's
+        let b = Bindings::default();
+        let fixed = fixed_keys(&crate::settings::Settings::default());
+        assert_eq!(check(Chord::parse("Ctrl+B").unwrap(), "Show Rulers", &cmds, &b, &fixed).taken, vec!["Font > Bold".to_string()]);
+        assert!(!check(Chord::parse("Alt+Enter").unwrap(), "Show Rulers", &cmds, &b, &fixed).fixed.is_empty());
+        assert!(!check(Chord::parse("Ctrl+Down").unwrap(), "Show Rulers", &cmds, &b, &fixed).fixed.is_empty());
+        // a custom shortcut reaches the key table and the front ends' lookup; the old one is free
+        let mut custom = Bindings::default();
+        custom.set("Show Rulers", Some(Chord::parse("Ctrl+Alt+F9").unwrap()), Some("Ctrl+R"));
+        kn_ui::keys::set_active(&custom);
+        assert!(shortcut_table().iter().any(|(_, n, s)| n == "Show Rulers" && s == "Ctrl+Alt+F9"));
+        assert_eq!(shortcut_command(Modifiers::COMMAND | Modifiers::ALT, Key::F9).as_deref(), Some("Show Rulers"));
+        assert_ne!(shortcut_command(Modifiers::COMMAND, Key::R).as_deref(), Some("Show Rulers"));
+        kn_ui::keys::set_active(&Bindings::default());
+        assert_eq!(shortcut_command(Modifiers::COMMAND, Key::R).as_deref(), Some("Show Rulers"));
     }
 
     /// The commands still greyed, menu by menu (cargo test -p nm-app greyed -- --ignored --nocapture).

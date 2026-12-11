@@ -285,7 +285,11 @@ impl App {
             show_about: false,
             export: Default::default(),
             chart_edit: None,
-            settings: crate::settings::Settings::load(),
+            settings: {
+                let s = crate::settings::Settings::load();
+                kn_ui::keys::set_active(&s.keys);
+                s
+            },
             show_settings: false,
             #[cfg(not(target_arch = "wasm32"))]
             sync: kn_ui::sync::Sync::new("Keydeck", std::env::var_os("KN_SNAP").is_some() || std::env::var_os("KN_CMD").is_some()),
@@ -1894,7 +1898,8 @@ impl App {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.egui_wants_keyboard_input() {
+        // (a Settings > Shortcuts field waiting for keys takes them; it is drawn after this)
+        if ctx.egui_wants_keyboard_input() || kn_ui::keys::recording(ctx) {
             return;
         }
         if self.canvas.cell.is_some() {
@@ -1997,13 +2002,24 @@ impl App {
         if let Some(img) = paste_image {
             crate::editing::paste_image(self, &img);
         }
+        // Settings > Shortcuts: the custom ones first, and a command given one there no longer
+        // answers to its default here
+        let mut custom = Vec::new();
         ctx.input_mut(|i| {
+            for (name, chord) in kn_ui::keys::active_customs() {
+                if kn_ui::keys::consume(i, chord) {
+                    custom.push(name);
+                }
+            }
             for (s, name) in shortcuts {
-                if i.consume_shortcut(s) {
+                if !kn_ui::keys::active_custom(name) && i.consume_shortcut(s) {
                     fired.push(*name);
                 }
             }
         });
+        for name in custom {
+            self.command(ctx, &name);
+        }
         for name in fired {
             self.command(ctx, name);
         }

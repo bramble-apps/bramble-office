@@ -792,13 +792,14 @@ fn item_ui(app: &mut App, ui: &mut egui::Ui, parent: &str, item: &Item, indent: 
     }
     let name = command_name(parent, &item.label);
     let mut b = egui::Button::new(text);
-    if let Some(s) = &item.shortcut {
+    let shortcut = kn_ui::keys::active(&name, item.shortcut.as_deref());
+    if let Some(s) = &shortcut {
         b = b.shortcut_text(s);
     }
     let shown = shown_label(app, &item.label);
     if let Some(l) = shown {
         let mut b2 = if indent { egui::Button::new((lead(), l)) } else { egui::Button::new(l) };
-        if let Some(s) = &item.shortcut {
+        if let Some(s) = &shortcut {
             b2 = b2.shortcut_text(s);
         }
         if ui.add(b2).clicked() {
@@ -2504,14 +2505,48 @@ pub fn context_item(app: &mut App, ui: &mut egui::Ui, label: &str, command: &str
     }
 }
 
+/// Every menu command for Settings > Shortcuts, by menu, with its own shortcut; the ones that
+/// don't work yet are left off the page but still checked for conflicts.
+pub(crate) fn key_commands() -> Vec<kn_ui::keys::Command> {
+    fn walk(items: &[Item], parent: &str, top: &str, path: &str, out: &mut Vec<kn_ui::keys::Command>) {
+        for it in items {
+            if it.separator || it.label.is_empty() || it.label == "Open Recent" {
+                continue;
+            }
+            let label = if path.is_empty() { it.label.clone() } else { format!("{path} > {}", it.label) };
+            if !it.children.is_empty() {
+                walk(&it.children, &it.label, top, &label, out);
+                continue;
+            }
+            let name = command_name(parent, &it.label);
+            if out.iter().any(|c| c.name == name) {
+                continue;
+            }
+            let listed = IMPLEMENTED.contains(&name.as_str()) || it.shortcut.is_some();
+            out.push(kn_ui::keys::Command { menu: top.to_string(), name, label, default: it.shortcut.clone(), listed });
+        }
+    }
+    let mut out = Vec::new();
+    for m in menus() {
+        walk(&m.children, &m.label, &m.label, "", &mut out);
+    }
+    out
+}
+
+/// The keys text and the slide tabs use outside the menus (for Settings > Shortcuts' conflicts).
+pub(crate) fn fixed_keys() -> Vec<kn_ui::keys::Fixed> {
+    let mut out = kn_ui::keys::text_keys();
+    out.push(kn_ui::keys::Fixed::new("Ctrl+Tab", "goes to the next presentation tab"));
+    out.push(kn_ui::keys::Fixed::new("Ctrl+Shift+Tab", "goes to the previous presentation tab"));
+    out
+}
+
 /// The shortcut text the menu bar shows for a command.
 fn find_shortcut(command: &str) -> Option<String> {
     fn walk(items: &[Item], parent: &str, command: &str) -> Option<String> {
         for it in items {
-            if command_name(parent, &it.label) == command {
-                if let Some(s) = &it.shortcut {
-                    return Some(s.clone());
-                }
+            if command_name(parent, &it.label) == command && it.children.is_empty() {
+                return kn_ui::keys::active(command, it.shortcut.as_deref());
             }
             if let Some(s) = walk(&it.children, &it.label, command) {
                 return Some(s);
@@ -2654,4 +2689,29 @@ pub fn audit(app: &mut App, ctx: &egui::Context) {
         println!("{l}");
     }
     let _ = std::io::stdout().flush();
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_page_commands_and_custom_keys() {
+        use kn_ui::keys::{active_customs, check, Bindings, Chord};
+        let cmds = key_commands();
+        let new_slide = cmds.iter().find(|c| c.name == "New Slide").expect("New Slide listed");
+        assert_eq!(new_slide.default.as_deref(), Some("Ctrl+Shift+N"));
+        let b = Bindings::default();
+        assert_eq!(check(Chord::parse("Ctrl+Shift+N").unwrap(), "Bold", &cmds, &b, &fixed_keys()).taken, vec!["New Slide".to_string()]);
+        assert!(!check(Chord::parse("Ctrl+Tab").unwrap(), "Bold", &cmds, &b, &fixed_keys()).fixed.is_empty());
+        // the menus show a custom shortcut, and the key handler gets it
+        let mut custom = Bindings::default();
+        custom.set("New Slide", Some(Chord::parse("Ctrl+Alt+F9").unwrap()), Some("Ctrl+Shift+N"));
+        kn_ui::keys::set_active(&custom);
+        assert_eq!(find_shortcut("New Slide").as_deref(), Some("Ctrl+Alt+F9"));
+        assert!(kn_ui::keys::active_custom("New Slide"));
+        assert_eq!(active_customs(), vec![("New Slide".to_string(), Chord::parse("Ctrl+Alt+F9").unwrap())]);
+        kn_ui::keys::set_active(&Bindings::default());
+        assert_eq!(find_shortcut("New Slide").as_deref(), Some("Ctrl+Shift+N"));
+    }
 }

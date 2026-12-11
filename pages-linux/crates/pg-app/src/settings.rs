@@ -61,6 +61,8 @@ pub struct Settings {
     pub toolbar_items: String,
     /// Toolbar display: 1 icon and text, 2 icon only, 3 text only.
     pub toolbar_mode: u8,
+    /// Settings > Shortcuts: the menu commands' custom shortcuts.
+    pub keys: kn_ui::keys::Bindings,
 }
 
 /// View > Author Color's colours, in the menu's order.
@@ -111,6 +113,7 @@ impl Default for Settings {
             detect_lists: true,
             toolbar_items: String::new(),
             toolbar_mode: 2,
+            keys: kn_ui::keys::Bindings::default(),
         }
     }
 }
@@ -169,6 +172,9 @@ impl Settings {
             let Some((k, v)) = line.split_once('=') else { continue };
             let (k, v) = (k.trim(), v.trim());
             let on = v == "true";
+            if s.keys.read(k, v) {
+                continue;
+            }
             match k {
                 "show_size_while_moving" => s.show_size_while_moving = on,
                 "autocomplete_cells" => s.autocomplete_cells = on,
@@ -231,8 +237,8 @@ impl Settings {
     /// The settings file's text.
     pub fn to_text(&self) -> String {
         format!(
-            "show_size_while_moving={}\nautocomplete_cells={}\nformula_suggestions={}\nauthor={}\ndefault_zoom={}\nruler_units={}\nguides_center={}\nguides_edges={}\nguides_spacing={}\nguides_sizing={}\nsmart_quotes={}\nsmart_dashes={}\ncapitalize={}\nauthor_color={}\nsaved_colors={}\ntext_replacement={}\nspell_check={}\ngrammar_typing={}\ngrammar_dialect={}\ngrammar_rules={}\nreadability_hidden={}\nautocorrect={}\ntoolbar_items={}\ntoolbar_mode={}\nshow_chooser={}\ndefault_font={}\ndefault_font_size={}\ndetect_lists={}\nui_scale={}\nui_layout={}\n",
-            self.show_size_while_moving, self.autocomplete_cells, self.formula_suggestions, self.author, fit_key(self.default_fit).map(str::to_string).unwrap_or_else(|| self.default_zoom.to_string()), self.ruler_units, self.guides_center, self.guides_edges, self.guides_spacing, self.guides_sizing, self.smart_quotes, self.smart_dashes, self.capitalize, self.author_color, self.saved_colors, self.text_replacement, self.spell_check, self.grammar, self.grammar_dialect, self.grammar_rules, self.readability_hidden, self.autocorrect, self.toolbar_items, self.toolbar_mode, self.show_chooser, self.default_font, self.default_font_size, self.detect_lists, self.ui_scale, self.ui_layout
+            "show_size_while_moving={}\nautocomplete_cells={}\nformula_suggestions={}\nauthor={}\ndefault_zoom={}\nruler_units={}\nguides_center={}\nguides_edges={}\nguides_spacing={}\nguides_sizing={}\nsmart_quotes={}\nsmart_dashes={}\ncapitalize={}\nauthor_color={}\nsaved_colors={}\ntext_replacement={}\nspell_check={}\ngrammar_typing={}\ngrammar_dialect={}\ngrammar_rules={}\nreadability_hidden={}\nautocorrect={}\ntoolbar_items={}\ntoolbar_mode={}\nshow_chooser={}\ndefault_font={}\ndefault_font_size={}\ndetect_lists={}\nui_scale={}\nui_layout={}\n{}",
+            self.show_size_while_moving, self.autocomplete_cells, self.formula_suggestions, self.author, fit_key(self.default_fit).map(str::to_string).unwrap_or_else(|| self.default_zoom.to_string()), self.ruler_units, self.guides_center, self.guides_edges, self.guides_spacing, self.guides_sizing, self.smart_quotes, self.smart_dashes, self.capitalize, self.author_color, self.saved_colors, self.text_replacement, self.spell_check, self.grammar, self.grammar_dialect, self.grammar_rules, self.readability_hidden, self.autocorrect, self.toolbar_items, self.toolbar_mode, self.show_chooser, self.default_font, self.default_font_size, self.detect_lists, self.ui_scale, self.ui_layout, self.keys.to_text()
         )
     }
 }
@@ -241,6 +247,18 @@ impl Settings {
 mod tests {
     use super::*;
     use crate::canvas::Fit;
+
+    #[test]
+    fn custom_shortcuts_are_saved_and_read_back() {
+        let mut s = Settings::default();
+        s.keys.set("Font > Bold", kn_ui::keys::Chord::parse("Ctrl+Alt+B"), Some("Ctrl+B"));
+        s.keys.set("Quit Letters", None, Some("Ctrl+Q"));
+        let text = s.to_text();
+        assert!(text.contains("\nkey:Font > Bold=Ctrl+Alt+B\n") && text.contains("\nkey:Quit Letters=none\n"));
+        let back = Settings::parse(&text);
+        assert_eq!(back.keys, s.keys);
+        assert_eq!(back, s);
+    }
 
     #[test]
     fn default_zoom_is_a_percentage_or_a_fitting_mode() {
@@ -303,7 +321,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     // (always inside the window, scrolling when taller: small windows and phones)
     kn_ui::fitted_window(ctx, "Settings", &mut open, 520.0, |ui| {
         ui.horizontal(|ui| {
-            for (i, name) in ["General", "Rulers", "Auto-Correction", "Grammar", #[cfg(not(target_arch = "wasm32"))] "Sync"].iter().enumerate() {
+            for (i, name) in ["General", "Rulers", "Auto-Correction", "Grammar", "Shortcuts", #[cfg(not(target_arch = "wasm32"))] "Sync"].iter().enumerate() {
                 if ui.selectable_label(tab == i, RichText::new(*name).size(13.0)).clicked() {
                     tab = i;
                 }
@@ -451,8 +469,12 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                 });
             }
             3 => crate::grammar_ui::settings_tab(ui, s),
+            // every menu command's shortcut (kn-ui's page, as in the suite's other apps)
+            4 => {
+                kn_ui::keys::page(ui, "letters", &crate::menus::key_commands(), &crate::menus::fixed_keys(), &mut s.keys);
+            }
             #[cfg(not(target_arch = "wasm32"))]
-            4 => app.sync.settings_ui(ui),
+            5 => app.sync.settings_ui(ui),
             _ => {
                 kn_ui::settings_grid(ui, "settings-autocorrect", [16.0, 8.0], |ui| {
                     ui.label("Formatting:");
@@ -483,5 +505,6 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     }
     if app.settings != s0 {
         app.settings.save();
+        kn_ui::keys::set_active(&app.settings.keys);
     }
 }

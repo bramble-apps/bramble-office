@@ -47,7 +47,22 @@ pub struct Settings {
     pub toolbar_items: String,
     /// Toolbar display: 1 icon and text, 2 icon only, 3 text only.
     pub toolbar_mode: u8,
+    /// Settings > Shortcuts: the menu commands' custom shortcuts.
+    pub keys: kn_ui::keys::Bindings,
+    /// Enter while typing in a cell (CELL_ENTER): 0 commit and move down (Numbers), 1 commit
+    /// and move right, 2 a line break.
+    pub cell_enter: u8,
+    /// Alt+Enter while typing in a cell (CELL_ALT_ENTER): 0 a line break (Numbers' Option+Return),
+    /// 1 commit and move down, 2 commit and move right, 3 commit and stay.
+    pub cell_alt_enter: u8,
+    /// Enter on a selected cell (SELECTED_ENTER): 0 move down (Numbers), 1 move right, 2 edit it.
+    pub selected_enter: u8,
 }
+
+/// Settings > Shortcuts' choices for the keys in cells (index = the setting's value).
+pub const CELL_ENTER: [&str; 3] = ["Commit and move down", "Commit and move right", "Insert a line break"];
+pub const CELL_ALT_ENTER: [&str; 4] = ["Insert a line break", "Commit and move down", "Commit and move right", "Commit and stay"];
+pub const SELECTED_ENTER: [&str; 3] = ["Move down", "Move right", "Edit the cell"];
 
 /// View > Author Color's colours, in the menu's order.
 pub const AUTHOR_COLORS: [(&str, u32); 10] = [
@@ -91,6 +106,10 @@ impl Default for Settings {
             autocorrect: false,
             toolbar_items: String::new(),
             toolbar_mode: 2,
+            keys: kn_ui::keys::Bindings::default(),
+            cell_enter: 0,
+            cell_alt_enter: 0,
+            selected_enter: 0,
         }
     }
 }
@@ -112,6 +131,9 @@ impl Settings {
             let Some((k, v)) = line.split_once('=') else { continue };
             let (k, v) = (k.trim(), v.trim());
             let on = v == "true";
+            if s.keys.read(k, v) {
+                continue;
+            }
             match k {
                 "show_size_while_moving" => s.show_size_while_moving = on,
                 "autocomplete_cells" => s.autocomplete_cells = on,
@@ -138,6 +160,9 @@ impl Settings {
                 "autocorrect" => s.autocorrect = on,
                 "toolbar_items" => s.toolbar_items = v.to_string(),
                 "toolbar_mode" => s.toolbar_mode = v.parse().unwrap_or(2).clamp(1, 3),
+                "cell_enter" => s.cell_enter = v.parse().unwrap_or(0).min(2),
+                "cell_alt_enter" => s.cell_alt_enter = v.parse().unwrap_or(0).min(3),
+                "selected_enter" => s.selected_enter = v.parse().unwrap_or(0).min(2),
                 _ => {}
             }
         }
@@ -153,8 +178,8 @@ impl Settings {
         #[cfg(not(target_arch = "wasm32"))]
         let author = self.author.clone();
         let text = format!(
-            "show_size_while_moving={}\nautocomplete_cells={}\nformula_suggestions={}\nauthor={}\ndefault_zoom={}\nruler_units={}\nguides_center={}\nguides_edges={}\nguides_spacing={}\nguides_sizing={}\nsmart_quotes={}\nsmart_dashes={}\ncapitalize={}\nauthor_color={}\nsaved_colors={}\ntext_replacement={}\nspell_check={}\ngrammar={}\nautocorrect={}\ntoolbar_items={}\ntoolbar_mode={}\nsmart_links={}\nsmart_phone_links={}\nui_scale={}\nui_layout={}\n",
-            self.show_size_while_moving, self.autocomplete_cells, self.formula_suggestions, author, self.default_zoom, self.ruler_units, self.guides_center, self.guides_edges, self.guides_spacing, self.guides_sizing, self.smart_quotes, self.smart_dashes, self.capitalize, self.author_color, self.saved_colors, self.text_replacement, self.spell_check, self.grammar, self.autocorrect, self.toolbar_items, self.toolbar_mode, self.smart_links, self.smart_phone_links, self.ui_scale, self.ui_layout
+            "show_size_while_moving={}\nautocomplete_cells={}\nformula_suggestions={}\nauthor={}\ndefault_zoom={}\nruler_units={}\nguides_center={}\nguides_edges={}\nguides_spacing={}\nguides_sizing={}\nsmart_quotes={}\nsmart_dashes={}\ncapitalize={}\nauthor_color={}\nsaved_colors={}\ntext_replacement={}\nspell_check={}\ngrammar={}\nautocorrect={}\ntoolbar_items={}\ntoolbar_mode={}\nsmart_links={}\nsmart_phone_links={}\nui_scale={}\nui_layout={}\ncell_enter={}\ncell_alt_enter={}\nselected_enter={}\n{}",
+            self.show_size_while_moving, self.autocomplete_cells, self.formula_suggestions, author, self.default_zoom, self.ruler_units, self.guides_center, self.guides_edges, self.guides_spacing, self.guides_sizing, self.smart_quotes, self.smart_dashes, self.capitalize, self.author_color, self.saved_colors, self.text_replacement, self.spell_check, self.grammar, self.autocorrect, self.toolbar_items, self.toolbar_mode, self.smart_links, self.smart_phone_links, self.ui_scale, self.ui_layout, self.cell_enter, self.cell_alt_enter, self.selected_enter, self.keys.to_text()
         );
         #[cfg(target_arch = "wasm32")]
         {
@@ -206,7 +231,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     // (always inside the window, scrolling when taller: small windows and phones)
     kn_ui::fitted_window(ctx, "Settings", &mut open, 520.0, |ui| {
         ui.horizontal(|ui| {
-            for (i, name) in ["General", "Rulers", "Auto-Correction", #[cfg(not(target_arch = "wasm32"))] "Sync"].iter().enumerate() {
+            for (i, name) in ["General", "Rulers", "Auto-Correction", "Shortcuts", #[cfg(not(target_arch = "wasm32"))] "Sync"].iter().enumerate() {
                 if ui.selectable_label(tab == i, RichText::new(*name).size(13.0)).clicked() {
                     tab = i;
                 }
@@ -321,8 +346,9 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                     ui.end_row();
                 });
             }
+            3 => shortcuts_tab(ui, s),
             #[cfg(not(target_arch = "wasm32"))]
-            3 => app.sync.settings_ui(ui),
+            4 => app.sync.settings_ui(ui),
             _ => {
                 kn_ui::settings_grid(ui, "settings-autocorrect", [16.0, 8.0], |ui| {
                     ui.label("Formatting:");
@@ -352,5 +378,34 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     }
     if app.settings != s0 {
         app.settings.save();
+        kn_ui::keys::set_active(&app.settings.keys);
     }
+}
+
+/// Settings > Shortcuts: what Enter and Alt+Enter do in cells (#27; Numbers' by default), then
+/// every menu command's shortcut (kn-ui's page, as in the suite's other apps).
+fn shortcuts_tab(ui: &mut egui::Ui, s: &mut Settings) {
+    fn choice(ui: &mut egui::Ui, id: &str, v: &mut u8, names: &[&str]) {
+        theme::combo(id).selected_text(names[(*v as usize).min(names.len() - 1)]).show_ui(ui, |ui| {
+            for (i, n) in names.iter().enumerate() {
+                ui.selectable_value(v, i as u8, *n);
+            }
+        });
+    }
+    kn_ui::settings_grid(ui, "settings-cell-keys", [16.0, 8.0], |ui| {
+        ui.label("Enter in a cell:");
+        choice(ui, "cell-enter", &mut s.cell_enter, &CELL_ENTER);
+        ui.end_row();
+        ui.label("Alt+Enter in a cell:");
+        choice(ui, "cell-alt-enter", &mut s.cell_alt_enter, &CELL_ALT_ENTER);
+        ui.end_row();
+        ui.label("Enter on a selected cell:");
+        choice(ui, "selected-enter", &mut s.selected_enter, &SELECTED_ENTER);
+        ui.end_row();
+    });
+    ui.label(RichText::new("While typing in a cell, Shift+Enter breaks the line, Tab commits and moves right, Esc cancels.").small().weak());
+    ui.separator();
+    let commands = crate::menus::key_commands();
+    let fixed = crate::menus::fixed_keys(s);
+    kn_ui::keys::page(ui, "values", &commands, &fixed, &mut s.keys);
 }

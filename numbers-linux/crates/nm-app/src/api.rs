@@ -1635,7 +1635,7 @@ pub fn key(app: &mut App, ctx: &egui::Context, name: &str, shift: bool, ctrl: bo
         Key::ArrowRight => canvas::move_cursor(app, 0, step(1), shift),
         Key::ArrowLeft => canvas::move_cursor(app, 0, step(-1), shift),
         Key::Tab => canvas::tab_move(app, shift),
-        Key::Enter => canvas::return_move(app),
+        Key::Enter => canvas::selected_enter(app),
         Key::F2 => canvas::start_edit(app, None),
         Key::Delete | Key::Backspace => canvas::clear_cells(app),
         Key::Escape => {

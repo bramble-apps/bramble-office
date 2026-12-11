@@ -439,7 +439,7 @@ fn item_ui(app: &mut App, ui: &mut egui::Ui, parent: &str, item: &Item, fired: &
     let label = shown_label(app, &name, &item.label);
     let label = if item.indent { format!("    {label}") } else { label };
     let mut b = egui::Button::new(label);
-    if let Some(s) = &item.shortcut {
+    if let Some(s) = &kn_ui::keys::active(&name, item.shortcut.as_deref()) {
         b = b.shortcut_text(s);
     }
     if checked(app, &name) == Some(true) {
@@ -548,27 +548,82 @@ pub fn peek_keys(app: &mut App, ctx: &egui::Context, title: egui::Rect) {
     }
 }
 
-fn shortcut_table() -> &'static [(KeyboardShortcut, String)] {
-    static T: OnceLock<Vec<(KeyboardShortcut, String)>> = OnceLock::new();
-    T.get_or_init(|| {
-        let mut out = Vec::new();
-        fn walk(items: &[Item], parent: &str, out: &mut Vec<(KeyboardShortcut, String)>) {
-            for it in items {
-                if !it.children.is_empty() {
-                    walk(&it.children, &it.label, out);
-                } else if let Some(k) = it.shortcut.as_deref().and_then(keyboard) {
-                    out.push((k, command_name(parent, &it.label)));
+/// Every menu command for Settings > Shortcuts, by menu, with its own shortcut; the ones that
+/// don't work yet are left off the page but still checked for conflicts.
+pub(crate) fn key_commands() -> Vec<kn_ui::keys::Command> {
+    fn walk(items: &[Item], parent: &str, top: &str, path: &str, out: &mut Vec<kn_ui::keys::Command>) {
+        for it in items {
+            if it.separator || it.heading || it.label.is_empty() {
+                continue;
+            }
+            let label = if path.is_empty() { it.label.clone() } else { format!("{path} > {}", it.label) };
+            if !it.children.is_empty() {
+                walk(&it.children, &it.label, top, &label, out);
+                continue;
+            }
+            let name = command_name(parent, &it.label);
+            if out.iter().any(|c| c.name == name) {
+                continue;
+            }
+            let listed = implemented(&name) || it.shortcut.is_some();
+            out.push(kn_ui::keys::Command { menu: top.to_string(), name, label, default: it.shortcut.clone(), listed });
+        }
+    }
+    let mut out = Vec::new();
+    for m in menus() {
+        walk(&m.children, &m.label, &m.label, "", &mut out);
+    }
+    out
+}
+
+/// The keys the editor and the note list use outside the menus (for Settings > Shortcuts'
+/// conflicts).
+pub(crate) fn fixed_keys() -> Vec<kn_ui::keys::Fixed> {
+    let mut out = kn_ui::keys::text_keys();
+    out.push(kn_ui::keys::Fixed::new("F11", "is Toggle Full Screen"));
+    out
+}
+
+/// Every shortcut in the menus now (custom ones included) and the extra keys: (shortcut,
+/// command, text), longest modifier sets first. Built again when the custom shortcuts change.
+fn shortcut_table() -> std::sync::Arc<Vec<(KeyboardShortcut, String, String)>> {
+    type Table = std::sync::Arc<Vec<(KeyboardShortcut, String, String)>>;
+    static T: std::sync::Mutex<Option<(u64, Table)>> = std::sync::Mutex::new(None);
+    let generation = kn_ui::keys::generation();
+    let mut t = T.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((g, table)) = t.as_ref() {
+        if *g == generation {
+            return table.clone();
+        }
+    }
+    let mut out = Vec::new();
+    fn walk(items: &[Item], parent: &str, out: &mut Vec<(KeyboardShortcut, String, String)>) {
+        for it in items {
+            if !it.children.is_empty() {
+                walk(&it.children, &it.label, out);
+                continue;
+            }
+            let name = command_name(parent, &it.label);
+            if let Some(s) = kn_ui::keys::active(&name, it.shortcut.as_deref()) {
+                if let Some(k) = keyboard(&s) {
+                    out.push((k, name, s));
                 }
             }
         }
-        for m in menus() {
-            walk(&m.children, &m.label, &mut out);
+    }
+    for m in menus() {
+        walk(&m.children, &m.label, &mut out);
+    }
+    // (the extra keys step aside for a command Settings > Shortcuts moved)
+    for (s, name) in [("F11", "Toggle Full Screen"), ("Ctrl+Y", "Redo")] {
+        if !kn_ui::keys::active_custom(name) {
+            out.extend(keyboard(s).map(|k| (k, name.to_string(), s.to_string())));
         }
-        out.push((KeyboardShortcut::new(Modifiers::NONE, Key::F11), "Toggle Full Screen".into()));
-        out.push((KeyboardShortcut::new(Modifiers::COMMAND, Key::Y), "Redo".into()));
-        out.sort_by_key(|(k, _)| std::cmp::Reverse(k.modifiers.shift as u8 + k.modifiers.alt as u8 + k.modifiers.command as u8));
-        out
-    })
+    }
+    out.sort_by_key(|(k, _, _)| std::cmp::Reverse(k.modifiers.shift as u8 + k.modifiers.alt as u8 + k.modifiers.command as u8));
+    let table = std::sync::Arc::new(out);
+    *t = Some((generation, table.clone()));
+    table
 }
 
 /// Keyboard shortcuts of the menus (the editor's own keys — the clipboard, arrows, Delete — stay
@@ -576,7 +631,7 @@ fn shortcut_table() -> &'static [(KeyboardShortcut, String)] {
 pub fn shortcuts(app: &mut App, ctx: &egui::Context) {
     let typing = ctx.egui_wants_keyboard_input();
     let mut fire = None;
-    for (k, name) in shortcut_table() {
+    for (k, name, text) in shortcut_table().iter() {
         if k.modifiers.is_none() && k.logical_key != Key::F11 {
             continue;
         }
@@ -589,7 +644,8 @@ pub fn shortcuts(app: &mut App, ctx: &egui::Context) {
         if !enabled(app, name) {
             continue;
         }
-        if ctx.input_mut(|i| i.consume_shortcut(k)) {
+        let Some(chord) = kn_ui::keys::Chord::parse(text) else { continue };
+        if ctx.input_mut(|i| kn_ui::keys::consume(i, chord)) {
             fire = Some(name.clone());
             break;
         }
@@ -1414,7 +1470,7 @@ pub fn shortcut_list(ctx: &egui::Context) -> Vec<(String, String)> {
     .map(|(k, v)| (k.to_string(), v.to_string()))
     .collect();
     let mut seen = std::collections::HashSet::new();
-    for (k, name) in shortcut_table() {
+    for (k, name, _) in shortcut_table().iter() {
         if !seen.insert(name.clone()) {
             continue;
         }
@@ -1422,4 +1478,26 @@ pub fn shortcut_list(ctx: &egui::Context) -> Vec<(String, String)> {
         out.push((ctx.format_shortcut(k), label));
     }
     out
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_page_commands_and_custom_keys() {
+        use kn_ui::keys::{check, Bindings, Chord};
+        let cmds = key_commands();
+        let new_note = cmds.iter().find(|c| c.name == "New Note").expect("New Note listed");
+        assert_eq!(new_note.default.as_deref(), Some("Ctrl+N"));
+        let b = Bindings::default();
+        assert_eq!(check(Chord::parse("Ctrl+N").unwrap(), "Quit Notes", &cmds, &b, &fixed_keys()).taken, vec!["New Note".to_string()]);
+        assert!(!check(Chord::parse("Ctrl+Left").unwrap(), "Quit Notes", &cmds, &b, &fixed_keys()).fixed.is_empty());
+        let mut custom = Bindings::default();
+        custom.set("New Note", Some(Chord::parse("Ctrl+Alt+F9").unwrap()), Some("Ctrl+N"));
+        kn_ui::keys::set_active(&custom);
+        assert!(shortcut_table().iter().any(|(_, n, s)| n == "New Note" && s == "Ctrl+Alt+F9"));
+        assert!(!shortcut_table().iter().any(|(_, n, s)| n == "New Note" && s == "Ctrl+N"));
+        kn_ui::keys::set_active(&Bindings::default());
+    }
 }

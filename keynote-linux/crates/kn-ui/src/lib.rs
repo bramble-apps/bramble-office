@@ -23,6 +23,7 @@ pub mod gpu;
 pub mod media;
 pub mod mic;
 pub mod icons;
+pub mod keys;
 pub mod lite;
 pub mod press;
 pub mod scale;
@@ -103,7 +104,8 @@ pub fn fitted_window<R>(ctx: &egui::Context, title: &str, open: &mut bool, width
             let st = egui::Stroke::new(1.5, crate::theme::TEXT_DIM());
             ui.painter().line_segment([c + egui::vec2(-k, -k), c + egui::vec2(k, k)], st);
             ui.painter().line_segment([c + egui::vec2(-k, k), c + egui::vec2(k, -k)], st);
-            close |= xr.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape));
+            // (Esc is a shortcut field's while it waits for keys: keys::recording)
+            close |= xr.clicked() || (!crate::keys::recording(ctx) && ui.input(|i| i.key_pressed(egui::Key::Escape)));
             ui.separator();
             // (a floating scroll bar, over the content as on macOS / iOS: it adds no width)
             ui.spacing_mut().scroll.floating = true;

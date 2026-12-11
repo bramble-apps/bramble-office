@@ -270,6 +270,7 @@ impl App {
         // (scripted runs use the defaults, unless NT_CONFIG=1 asks for the settings files: a test of
         // its own XDG_CONFIG_HOME)
         let settings = if snapping && std::env::var_os("NT_CONFIG").is_none() { Settings::default() } else { Settings::load() };
+        kn_ui::keys::set_active(&settings.keys);
         let widths = (settings.sidebar_w.clamp(SIDEBAR_MIN, SIDEBAR_MAX), settings.list_w.clamp(LIST_MIN, LIST_MAX));
         // (the demo is built only when no library is opened, or opening one fails: a big one
         // shows sooner)

@@ -79,6 +79,8 @@ pub struct Settings {
     /// Reduce visual effects: flat glass, no soft shadows or animations (on by itself where the
     /// processor draws the graphics).
     pub reduce_effects: bool,
+    /// Settings > Shortcuts: the menu commands' custom shortcuts.
+    pub keys: kn_ui::keys::Bindings,
 }
 
 impl Default for Settings {
@@ -129,6 +131,7 @@ impl Default for Settings {
             classic_look: false,
             toolbar_shown: true,
             reduce_effects: false,
+            keys: kn_ui::keys::Bindings::default(),
         }
     }
 }
@@ -187,6 +190,9 @@ impl Settings {
         for line in text.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             let (k, v) = (k.trim(), v.trim());
+            if s.keys.read(k, v) {
+                continue;
+            }
             if k == "author_color" {
                 s.author_color = v.parse().unwrap_or(0).min(9);
                 continue;
@@ -248,6 +254,7 @@ impl Settings {
         text.push_str(&format!("saved_colors={}\n", self.saved_colors));
         text.push_str(&format!("toolbar_mode={}\n", self.toolbar_mode));
         text.push_str(&format!("color_theme={}\n", self.color_theme));
+        text.push_str(&self.keys.to_text());
         #[cfg(target_arch = "wasm32")]
         {
             kn_ui::web::storage::set("bramble.keydeck.settings", &text);
@@ -301,7 +308,7 @@ pub fn settings_window(app: &mut App, ctx: &egui::Context) {
     kn_ui::fitted_window(ctx, "Settings", &mut open, 480.0, |ui| {
         // Keynote's settings toolbar: General, Slideshow, Rulers, Remotes (and the suite's Sync)
         ui.horizontal(|ui| {
-            for (i, name) in ["General", "Slideshow", "Rulers", "Remotes", #[cfg(not(target_arch = "wasm32"))] "Sync"].iter().enumerate() {
+            for (i, name) in ["General", "Slideshow", "Rulers", "Remotes", "Shortcuts", #[cfg(not(target_arch = "wasm32"))] "Sync"].iter().enumerate() {
                 if ui.selectable_label(tab == i, RichText::new(*name).size(13.0)).clicked() {
                     tab = i;
                 }
@@ -421,8 +428,12 @@ pub fn settings_window(app: &mut App, ctx: &egui::Context) {
                 });
             }
             3 => crate::remote::settings_tab(ui),
+            // every menu command's shortcut (kn-ui's page, as in the suite's other apps)
+            4 => {
+                kn_ui::keys::page(ui, "keydeck", &crate::menus::key_commands(), &crate::menus::fixed_keys(), &mut s.keys);
+            }
             #[cfg(not(target_arch = "wasm32"))]
-            4 => app.sync.settings_ui(ui),
+            5 => app.sync.settings_ui(ui),
             _ => {
                 kn_ui::settings_grid(ui, "settings-rulers", [16.0, 8.0], |ui| {
                     ui.label("Ruler Units:");
@@ -455,6 +466,7 @@ pub fn settings_window(app: &mut App, ctx: &egui::Context) {
     }
     if app.settings != before {
         app.settings.save();
+        kn_ui::keys::set_active(&app.settings.keys);
         apply(ctx, &app.settings);
         if app.settings.fit_zoom {
             app.zoom = Zoom::Fit;

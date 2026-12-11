@@ -303,6 +303,7 @@ impl App {
         if let Some(a) = kn_ui::web::host_author() {
             settings.author = a;
         }
+        kn_ui::keys::set_active(&settings.keys);
         let mut app = App {
             wb: None,
             hist: History::default(),

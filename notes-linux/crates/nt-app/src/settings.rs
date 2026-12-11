@@ -49,6 +49,8 @@ pub struct Settings {
     pub list_w: f32,
     /// Tags' colours ("work:Red,home:Blue": tagcolor.rs).
     pub tag_colors: String,
+    /// Settings > Shortcuts: the menu commands' custom shortcuts.
+    pub keys: kn_ui::keys::Bindings,
 }
 
 impl Default for Settings {
@@ -81,6 +83,7 @@ impl Default for Settings {
             sidebar_w: 220.0,
             list_w: 211.0,
             tag_colors: String::new(),
+            keys: kn_ui::keys::Bindings::default(),
         }
     }
 }
@@ -98,6 +101,9 @@ impl Settings {
             let Some((k, v)) = line.split_once('=') else { continue };
             let (k, v) = (k.trim(), v.trim());
             let on = v == "true";
+            if s.keys.read(k, v) {
+                continue;
+            }
             match k {
                 "sort" => s.sort = v.parse().unwrap_or(0).min(2),
                 "new_note_style" => s.new_note_style = v.parse().unwrap_or(0).min(3),
@@ -166,8 +172,8 @@ impl Settings {
         let Some(dir) = config_dir() else { return };
         let _ = std::fs::create_dir_all(&dir);
         let text = format!(
-            "sort={}\nnew_note_style={}\ndefault_account={}\ngroup_by_date={}\nresume_quick_note={}\nauto_sort_checked={}\nmention_notifications={}\non_my_mac={}\ntext_size={}\ndark_backgrounds={}\nlocked_account={}\ntoolbar_items={}\nui_scale={}\nspell_check={}\ngrammar={}\nautocorrect={}\nsmart_quotes={}\nsmart_dashes={}\ntext_replacement={}\nsmart_lists={}\nsmart_copy_paste={}\nsmart_links={}\nsmart_tags={}\nbiometric_accounts={}\nsidebar_w={}\nlist_w={}\ntag_colors={}\n",
-            self.sort, self.new_note_style, self.default_account, self.group_by_date, self.resume_quick_note, self.auto_sort_checked, self.mention_notifications, self.on_my_mac, self.text_size, self.dark_backgrounds, self.locked_account, self.toolbar_items, self.ui_scale, self.spell_check, self.grammar, self.autocorrect, self.smart_quotes, self.smart_dashes, self.text_replacement, self.smart_lists, self.smart_copy_paste, self.smart_links, self.smart_tags, self.biometric_accounts, self.sidebar_w, self.list_w, self.tag_colors
+            "sort={}\nnew_note_style={}\ndefault_account={}\ngroup_by_date={}\nresume_quick_note={}\nauto_sort_checked={}\nmention_notifications={}\non_my_mac={}\ntext_size={}\ndark_backgrounds={}\nlocked_account={}\ntoolbar_items={}\nui_scale={}\nspell_check={}\ngrammar={}\nautocorrect={}\nsmart_quotes={}\nsmart_dashes={}\ntext_replacement={}\nsmart_lists={}\nsmart_copy_paste={}\nsmart_links={}\nsmart_tags={}\nbiometric_accounts={}\nsidebar_w={}\nlist_w={}\ntag_colors={}\n{}",
+            self.sort, self.new_note_style, self.default_account, self.group_by_date, self.resume_quick_note, self.auto_sort_checked, self.mention_notifications, self.on_my_mac, self.text_size, self.dark_backgrounds, self.locked_account, self.toolbar_items, self.ui_scale, self.spell_check, self.grammar, self.autocorrect, self.smart_quotes, self.smart_dashes, self.text_replacement, self.smart_lists, self.smart_copy_paste, self.smart_links, self.smart_tags, self.biometric_accounts, self.sidebar_w, self.list_w, self.tag_colors, self.keys.to_text()
         );
         let _ = std::fs::write(dir.join("settings.txt"), text);
     }
@@ -230,7 +236,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 // is for text)
                 ui.visuals_mut().selection.bg_fill = theme::ACCENT();
                 ui.visuals_mut().selection.stroke.color = kn_ui::usertheme::color("selection-text", egui::Color32::WHITE);
-                for (i, name) in ["General", "Appearance", "Sync"].iter().enumerate() {
+                for (i, name) in ["General", "Appearance", "Shortcuts", "Sync"].iter().enumerate() {
                     if ui.selectable_label(tab == i, RichText::new(*name).size(13.0)).clicked() {
                         tab = i;
                     }
@@ -370,6 +376,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     });
                 }
             } else if tab == 2 {
+                // every menu command's shortcut (kn-ui's page, as in the suite's other apps)
+                kn_ui::keys::page(ui, "notes", &crate::menus::key_commands(), &crate::menus::fixed_keys(), &mut s.keys);
+            } else if tab == 3 {
                 // Sync (not on the Mac, whose notes sync through iCloud): a WebDAV server
                 let sy = &mut app.sync;
                 let mut changed = false;
@@ -568,6 +577,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     }
     if app.settings != s0 {
         app.settings.save();
+        kn_ui::keys::set_active(&app.settings.keys);
         app.select_first();
     }
 }

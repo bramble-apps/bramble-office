@@ -343,6 +343,7 @@ impl App {
                 if let Some(a) = kn_ui::web::host_author() {
                     s.author = a;
                 }
+                kn_ui::keys::set_active(&s.keys);
                 s
             },
             show_settings: false,
