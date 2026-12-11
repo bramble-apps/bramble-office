@@ -252,6 +252,27 @@ pub(crate) fn zoom_progress(z0: f32, z1: f32, z: f32) -> f32 {
 }
 
 /// Draw the canvas and handle its mouse input; false while tiles are still being drawn.
+/// The furthest up and left the view goes, where a sheet opens: the content's top-left less
+/// Numbers' 40-point margin, with room above a table for its name and, once it's selected, its
+/// column letters bar (else they'd start out under the toolbar).
+fn top_left(app: &App, zoom: f32) -> Pos2 {
+    let (mut x, mut y, mut bars) = (0f32, 0f32, false);
+    for d in &app.drawables {
+        let g = tiles::frame(d);
+        x = x.min(g.x);
+        let mut top = g.y;
+        if matches!(d.kind, DrawableKind::Table(_)) {
+            bars = true;
+            if app.doc().is_some_and(|doc| doc.table_name_shown(d.id)) {
+                top -= 26.0;
+            }
+        }
+        y = y.min(top);
+    }
+    let above = 40.0 + if bars { BAR + BAR_GAP } else { 0.0 };
+    Pos2::new(x - 40.0 / zoom, y - above / zoom)
+}
+
 pub fn canvas(app: &mut App, ui: &mut egui::Ui) -> bool {
     // panels drawn before the canvas (inspector, menus, toolbar) may have edited the document
     // this frame: the drawables must match the version the tiles are stamped with
@@ -304,15 +325,8 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) -> bool {
         }
     }
     let zoom = app.canvas.zoom;
-    let origin = *app.canvas.origin.get_or_insert_with(|| {
-        let (mut x, mut y) = (0f32, 0f32);
-        for d in &app.drawables {
-            let g = tiles::frame(d);
-            x = x.min(g.x);
-            y = y.min(g.y);
-        }
-        Pos2::new(x - 40.0 / zoom, y - 40.0 / zoom)
-    });
+    let first = top_left(app, zoom);
+    let origin = *app.canvas.origin.get_or_insert(first);
     let mut view = View { rect, origin, zoom };
     app.canvas.size = rect.size();
     // Find (and others) asked for a part of the sheet to be shown: scroll the least needed
@@ -371,7 +385,7 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) -> bool {
         }
         let vw = rect.width() / view.zoom;
         let vh = rect.height() / view.zoom;
-        let min = Pos2::new(lo.x - 40.0 / view.zoom, lo.y - 40.0 / view.zoom);
+        let min = top_left(app, view.zoom);
         // Numbers: the furthest object's edge plus ~350 pt (right) / ~311 pt (bottom), Mac N16
         let max = Pos2::new((hi.x + 350.0 / view.zoom - vw).max(min.x), (hi.y + 311.0 / view.zoom - vh).max(min.y));
         // while dragging out past the content the sheet grows with it: no pulling back
