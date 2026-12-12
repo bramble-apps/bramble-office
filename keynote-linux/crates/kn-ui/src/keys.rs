@@ -447,6 +447,12 @@ pub fn recording(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<u64>(recording_id())).is_some_and(|f| f + 1 >= now)
 }
 
+/// Ctrl, Shift, Alt, Super and the lock keys on their own (egui reports them as keys): never a
+/// shortcut by themselves.
+fn is_modifier(key: Key) -> bool {
+    matches!(key, Key::ShiftLeft | Key::ShiftRight | Key::ControlLeft | Key::ControlRight | Key::AltLeft | Key::AltRight | Key::SuperLeft | Key::SuperRight | Key::CapsLock | Key::NumLock | Key::ScrollLock)
+}
+
 #[derive(Clone)]
 enum Press {
     Cancel,
@@ -486,7 +492,8 @@ fn take_press_from(ctx: &egui::Context) -> Option<Press> {
         let mut clip = None;
         i.events.retain(|e| match e {
             Event::Key { key, pressed, modifiers, .. } => {
-                if *pressed && out.is_none() && !matches!(key, Key::Copy | Key::Cut | Key::Paste) {
+                // (a modifier pressed on its own is reported as a key too: wait for the key it goes with)
+                if *pressed && out.is_none() && !matches!(key, Key::Copy | Key::Cut | Key::Paste) && !is_modifier(*key) {
                     out = Some(if *key == Key::Escape && !modifiers.any() { Press::Cancel } else { Press::Chord(Chord::from_event(*modifiers, *key)) });
                 }
                 false
@@ -812,6 +819,18 @@ mod tests {
         frame(vec![Event::Key { key: Key::R, physical_key: None, pressed: true, repeat: false, modifiers: m }], &mut b);
         frame(vec![], &mut b);
         assert_eq!(b.chord("Show Rulers", None), Some(c("Ctrl+Alt+R")));
+        // a real keyboard: Ctrl, then Shift, each its own frame and its own key event, then L
+        ctx.data_mut(|d| d.insert_temp(key, State { recording: Some("Show Rulers".into()), ..Default::default() }));
+        frame(vec![], &mut b);
+        let ev = |key, modifiers| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+        frame(vec![ev(Key::ControlLeft, ctrl)], &mut b);
+        frame(vec![], &mut b);
+        assert_eq!(b.chord("Show Rulers", None), Some(c("Ctrl+Alt+R")), "Ctrl alone must not be taken");
+        frame(vec![ev(Key::ShiftLeft, ctrl | Modifiers::SHIFT)], &mut b);
+        frame(vec![ev(Key::L, ctrl | Modifiers::SHIFT)], &mut b);
+        frame(vec![], &mut b);
+        assert_eq!(b.chord("Show Rulers", None), Some(c("Ctrl+Shift+L")));
     }
 
     #[test]
