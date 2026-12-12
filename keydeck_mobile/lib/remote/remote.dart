@@ -217,7 +217,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
   final link = RemoteLink();
   bool _intro = true, _devices = false;
 
-  /// KEYDECK_REMOTE_DEMO=<picture> (automated checks, Linux): a show playing with that picture
+  /// `KEYDECK_REMOTE_DEMO=<picture>` (automated checks, Linux): a show playing with that picture
   /// as the current and next slides and some notes, no computer needed.
   final _demo = Platform.environment['KEYDECK_REMOTE_DEMO'];
 

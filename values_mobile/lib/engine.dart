@@ -87,6 +87,7 @@ class Engine {
   late final _popover = _lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>), Pointer<Utf8> Function(Pointer<Utf8>)>('vl_popover');
   late final _text = _lib.lookupFunction<_VS, _DS>('vl_text');
   late final _key = _lib.lookupFunction<Void Function(Pointer<Utf8>, Bool, Bool, Bool), void Function(Pointer<Utf8>, bool, bool, bool)>('vl_key');
+  late final _shortcut = _lib.lookupFunction<Int32 Function(Pointer<Utf8>), int Function(Pointer<Utf8>)>('vl_shortcut');
   late final _paste = _lib.lookupFunction<_VS, _DS>('vl_paste');
   late final _pasteHtml = _lib.lookupFunction<Void Function(Pointer<Utf8>, Pointer<Utf8>), void Function(Pointer<Utf8>, Pointer<Utf8>)>('vl_paste_html');
   late final _copied = _lib.lookupFunction<_S, Pointer<Utf8> Function()>('vl_copied');
@@ -223,6 +224,11 @@ class Engine {
   // ---- typing ----
   void text(String s) => _str(s, _text);
   void key(String name, {bool shift = false, bool ctrl = false, bool alt = false}) => _str(name, (p) => _key(p, shift, ctrl, alt));
+
+  /// A hardware keyboard's press as the menus write it ("Alt+/", "Ctrl+Shift+K"): runs the menu
+  /// command that has it now (Settings > Shortcuts' custom one, else its default); false when
+  /// none has it.
+  bool shortcut(String chord) => _str(chord, (p) => _shortcut(p)) == 1;
   /// Edit > Paste of [s], with [html], the clipboard's rich text beside it (`clipboardHtml`):
   /// its bold, italic, lists… come along, as on the desktop.
   void paste(String s, {String? html}) => html == null || html.isEmpty ? _str(s, _paste) : _str(s, (t) => _str(html, (h) => _pasteHtml(t, h)));

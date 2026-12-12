@@ -21,6 +21,7 @@ import '../engine.dart';
 import 'canvas_controls.dart';
 import 'edit_menu.dart';
 import 'look.dart';
+import 'shortcuts.dart';
 import 'table_chrome.dart';
 import 'touch_menu.dart';
 import 'inspector.dart' show SheetAndKeyboard;
@@ -1008,10 +1009,22 @@ class SheetViewState extends State<SheetView> with TickerProviderStateMixin {
     return KeyEventResult.handled;
   }
 
+  /// A menu command's shortcut (Settings > Shortcuts' custom ones too: Alt+/, F5…) runs it, and
+  /// its character isn't typed (the press is handled, so it never reaches the text field).
+  bool _menuShortcut(KeyEvent ev) {
+    final chord = maybeShortcut(ev) ? chordOf(ev) : null;
+    if (chord == null || chord == 'Ctrl+V' || chord == 'Ctrl+Shift+V' || !e.shortcut(chord)) return false;
+    final copied = e.copied();
+    if (copied != null) Clipboard.setData(ClipboardData(text: copied));
+    refresh();
+    return true;
+  }
+
   /// A hardware keyboard in a text box: moving the caret, Tab, Escape and the menus' Ctrl
   /// shortcuts go to the engine; typing goes through the hidden text field.
   KeyEventResult _hardKey(FocusNode node, KeyEvent ev) {
     if (ev is KeyUpEvent) return KeyEventResult.ignored;
+    if (_menuShortcut(ev)) return KeyEventResult.handled;
     final hk = HardwareKeyboard.instance;
     final shift = hk.isShiftPressed, ctrl = hk.isControlPressed || hk.isMetaPressed, alt = hk.isAltPressed;
     final name = _keyNames[ev.logicalKey];
@@ -1029,6 +1042,7 @@ class SheetViewState extends State<SheetView> with TickerProviderStateMixin {
   KeyEventResult _sheetKey(FocusNode node, KeyEvent ev) {
     // (keys a text field below didn't take stay with it)
     if (ev is KeyUpEvent || FocusManager.instance.primaryFocus != _keys) return KeyEventResult.ignored;
+    if (_menuShortcut(ev)) return KeyEventResult.handled;
     final hk = HardwareKeyboard.instance;
     final shift = hk.isShiftPressed, ctrl = hk.isControlPressed || hk.isMetaPressed, alt = hk.isAltPressed;
     if (ctrl) return _ctrlKey(ev, shift, alt);

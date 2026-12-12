@@ -23,6 +23,7 @@ import 'icons.dart';
 import 'inspector.dart' show InspectorSheet;
 import 'look.dart';
 import 'scale.dart';
+import 'shortcuts.dart';
 import 'toolbar.dart' show TbPayload, TbDragImage;
 import 'widgets.dart';
 
@@ -649,9 +650,44 @@ class _SettingsBodyState extends State<_SettingsBody> {
         : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [for (final (i, k) in kids.indexed) ...[if (i > 0) const SizedBox(height: 6), k]]);
     final rows = <(String, Widget)>[];
     // (the Sync tab: only with an account to show)
-    final tabs = ['General', 'Rulers', 'Auto-Correction', if (widget.sync != null) 'Sync'];
+    final tabs = ['General', 'Rulers', 'Auto-Correction', 'Shortcuts', if (widget.sync != null) 'Sync'];
     if (_tab >= tabs.length) _tab = 0;
     final syncTab = tabs[_tab] == 'Sync';
+    final keysTab = tabs[_tab] == 'Shortcuts';
+    // Settings > Shortcuts (settings.rs shortcuts_tab): what Enter and Alt+Enter do while typing
+    // in a cell and Enter on a selected cell, then the menus' commands (shortcuts.dart)
+    Widget keysPage() {
+      Widget choice(String label, String k) {
+        final names = [for (final n in (w['${k}_names'] as List? ?? const [])) n as String];
+        final cur = (w[k] as num?)?.toInt() ?? 0;
+        return Row(children: [
+          Expanded(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: Look.font(touch ? 16 : 13, look.text))),
+          const SizedBox(width: 8),
+          // (the choice at the row's right, as the other settings' pop-ups)
+          DCombo<int>(
+            width: 200,
+            text: cur < names.length ? names[cur] : '',
+            items: () => [for (final (i, n) in names.indexed) DChoice(n, i, on: i == cur)],
+            onPick: (v) => widget.set(k, v),
+          ),
+        ]);
+      }
+
+      return ShortcutsSection(
+        keys: (w['keys'] as Map?)?.cast<String, dynamic>() ?? const {},
+        act: (c) => widget.set('keys', c),
+        leading: [
+          EguiColumn(children: [
+            choice('Enter in a cell', 'cell_enter'),
+            choice('Alt+Enter in a cell', 'cell_alt_enter'),
+            choice('Enter on a selected cell', 'selected_enter'),
+            const DNote('While typing in a cell, Shift+Enter breaks the line, Tab commits and moves right, Esc cancels.'),
+          ]),
+          const SizedBox(height: 8),
+        ],
+      );
+    }
+
     switch (_tab) {
       case 0:
         final themes = [for (final t in w['themes'] as List) t as Map<String, dynamic>];
@@ -824,9 +860,13 @@ class _SettingsBodyState extends State<_SettingsBody> {
             ]),
           ),
         if (widget.sheet) const SizedBox(height: 8),
-        DSegmented(labels: tabs, cur: _tab, radius: 16, onPick: (i) => setState(() => _tab = i)),
+        // (the tabs scroll sideways when they don't fit a narrow screen)
+        DSegmented(labels: tabs, cur: _tab, radius: 16, scroll: true, onPick: (i) => setState(() => _tab = i)),
         const SizedBox(height: kTouchGap),
-        Flexible(fit: widget.sheet ? FlexFit.tight : FlexFit.loose, child: SingleChildScrollView(child: syncTab ? SyncSection(sync: widget.sync!) : EguiColumn(children: kids))),
+        Flexible(
+          fit: widget.sheet ? FlexFit.tight : FlexFit.loose,
+          child: SingleChildScrollView(child: syncTab ? SyncSection(sync: widget.sync!) : (keysTab ? keysPage() : EguiColumn(children: kids))),
+        ),
       ]);
       if (widget.sheet) return ScaledBox(k: 0.8, child: body);
       return SizedBox(
@@ -840,14 +880,16 @@ class _SettingsBodyState extends State<_SettingsBody> {
     return SizedBox(
       width: 486,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        Row(children: [
-          for (final (i, n) in tabs.indexed) ...[if (i > 0) const SizedBox(width: 8), _Selectable(_tab == i, n, () => setState(() => _tab = i))],
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          for (final (i, n) in tabs.indexed) _Selectable(_tab == i, n, () => setState(() => _tab = i)),
         ]),
         const DSpace(6),
         const DSeparator(),
         const DSpace(6),
         if (syncTab)
           SyncSection(sync: widget.sync!)
+        else if (keysTab)
+          keysPage()
         else
         Table(
           columnWidths: const {0: IntrinsicColumnWidth(), 1: FlexColumnWidth()},

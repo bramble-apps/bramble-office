@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 
 import '../engine.dart';
 import 'edit_menu.dart';
+import 'shortcuts.dart';
 import 'look.dart';
 import 'touch_menu.dart';
 
@@ -166,9 +167,9 @@ class SlideViewState extends State<SlideView> with TickerProviderStateMixin {
   }
 
   @override
-  void didUpdateWidget(SlideView old) {
-    super.didUpdateWidget(old);
-    if (old.bottomInset != widget.bottomInset || old.topInset != widget.topInset) _queue();
+  void didUpdateWidget(SlideView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bottomInset != widget.bottomInset || oldWidget.topInset != widget.topInset) _queue();
   }
 
   @override
@@ -949,9 +950,18 @@ class SlideViewState extends State<SlideView> with TickerProviderStateMixin {
   /// A hardware keyboard's keys when no text field has them: arrows nudge the selection,
   /// Delete removes it, Ctrl shortcuts run the menus' commands.
   bool _keyHandler(KeyEvent ev) {
-    if (ev is KeyUpEvent || !mounted) return false;
+    if (ev is KeyUpEvent || !mounted || recordingShortcut) return false;
     final focused = FocusManager.instance.primaryFocus;
     if (focused != null && focused != _focus && focused.context?.findAncestorStateOfType<EditableTextState>() != null) return false;
+    // a menu command's shortcut (Settings > Shortcuts' custom ones too: Alt+/, F5…) runs it, and
+    // its character isn't typed (the press is handled, so it never reaches the text field)
+    final chord = maybeShortcut(ev) ? chordOf(ev) : null;
+    if (chord != null && chord != 'Ctrl+V' && chord != 'Ctrl+Shift+V' && e.shortcut(chord)) {
+      final copied = e.copied();
+      if (copied != null) Clipboard.setData(ClipboardData(text: copied));
+      refresh();
+      return true;
+    }
     final hk = HardwareKeyboard.instance;
     final shift = hk.isShiftPressed, ctrl = hk.isControlPressed || hk.isMetaPressed, alt = hk.isAltPressed;
     final name = _keyNames[ev.logicalKey] ?? (ev.logicalKey == LogicalKeyboardKey.backspace && !_focus.hasFocus ? 'Backspace' : null);

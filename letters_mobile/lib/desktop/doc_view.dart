@@ -21,6 +21,7 @@ import '../engine.dart';
 import 'canvas_controls.dart';
 import 'edit_menu.dart';
 import 'look.dart';
+import 'shortcuts.dart';
 import 'touch_menu.dart';
 import 'table_chrome.dart';
 
@@ -1034,6 +1035,15 @@ class DocViewState extends State<DocView> with TickerProviderStateMixin {
     if (ev is KeyUpEvent) return KeyEventResult.ignored;
     final hk = HardwareKeyboard.instance;
     final shift = hk.isShiftPressed, ctrl = hk.isControlPressed || hk.isMetaPressed, alt = hk.isAltPressed;
+    // a menu command's shortcut (Settings > Shortcuts' custom ones too: Alt+/, F5…) runs it, and
+    // its character isn't typed (the press is handled, so it never reaches the text field)
+    final chord = maybeShortcut(ev) ? chordOf(ev) : null;
+    if (chord != null && chord != 'Ctrl+V' && chord != 'Ctrl+Shift+V' && e.shortcut(chord)) {
+      final copied = e.copied();
+      if (copied != null) Clipboard.setData(ClipboardData(text: copied));
+      refresh();
+      return KeyEventResult.handled;
+    }
     final name = _keyNames[ev.logicalKey];
     if (name != null) {
       e.key(name, shift: shift, ctrl: ctrl, alt: alt);

@@ -145,6 +145,7 @@ class Engine {
   late final _action = _lib.lookupFunction<_VS, _DS>('kd_action');
   late final _text = _lib.lookupFunction<_VS, _DS>('kd_text');
   late final _key = _lib.lookupFunction<Void Function(Pointer<Utf8>, Bool, Bool, Bool), void Function(Pointer<Utf8>, bool, bool, bool)>('kd_key');
+  late final _shortcut = _lib.lookupFunction<Int32 Function(Pointer<Utf8>), int Function(Pointer<Utf8>)>('kd_shortcut');
   late final _paste = _lib.lookupFunction<_VS, _DS>('kd_paste');
   late final _pasteHtml = _lib.lookupFunction<Void Function(Pointer<Utf8>, Pointer<Utf8>), void Function(Pointer<Utf8>, Pointer<Utf8>)>('kd_paste_html');
   late final _copied = _lib.lookupFunction<_S, Pointer<Utf8> Function()>('kd_copied');
@@ -203,7 +204,7 @@ class Engine {
     _init();
   }
 
-  /// KEYDECK_SLOW=<ms> (the performance checks): engine calls over that (4 ms) on the UI thread, to stderr.
+  /// `KEYDECK_SLOW=<ms>` (the performance checks): engine calls over that (4 ms) on the UI thread, to stderr.
   static final _slow = Platform.environment['KEYDECK_SLOW'] != null;
   static final _slowUs = ((double.tryParse(Platform.environment['KEYDECK_SLOW'] ?? '') ?? 4) * 1000).round();
   T _timed<T>(String name, T Function() f) {
@@ -324,6 +325,11 @@ class Engine {
   // ---- typing ----
   void text(String s) => _str(s, _text);
   void key(String name, {bool shift = false, bool ctrl = false, bool alt = false}) => _str(name, (p) => _key(p, shift, ctrl, alt));
+
+  /// A hardware keyboard's press as the menus write it ("Alt+/", "Ctrl+Shift+K"): runs the menu
+  /// command that has it now (Settings > Shortcuts' custom one, else its default); false when
+  /// none has it.
+  bool shortcut(String chord) => _str(chord, (p) => _shortcut(p)) == 1;
   /// Edit > Paste of [s], with [html], the clipboard's rich text beside it (`clipboardHtml`):
   /// its bold, italic, lists… come along, as on the desktop.
   void paste(String s, {String? html}) => html == null || html.isEmpty ? _str(s, _paste) : _str(s, (t) => _str(html, (h) => _pasteHtml(t, h)));
@@ -363,7 +369,7 @@ class Engine {
   /// The inspector: which pane shows and its controls' values.
   Map<String, dynamic> inspector() => _timed('inspector', () => _map(_inspector()));
 
-  /// Changes an inspector control (`key` as inspector() names it; "dlg.<window>.<button>" for
+  /// Changes an inspector control (`key` as inspector() names it; `dlg.<window>.<button>` for
   /// the windows').
   void inspectorSet(String key, Object? value) => _str(key, (k) => _str(jsonEncode(value), (v) => _inspectorSet(k, v)));
 
