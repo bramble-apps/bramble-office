@@ -1,6 +1,11 @@
 //! Toolbar / inspector icons drawn as vector strokes, after Keynote 15.4's toolbar symbols
 //! (sidebar, play, add slide, table, chart, text, shape, media, comment, share, format,
 //! animate, document). Each icon is drawn into a square `r` in the given colour.
+//!
+//! The toolbar's icons (and the same buttons' icons in menus and Customize Toolbar) come from
+//! the suite's icon font, Bramble Icons (data/icons: Phosphor and Tabler, MIT, plus Bramble
+//! Office's own set), one icon per button in every app; the strokes below draw the rest, and
+//! stand in for those until the font is loaded.
 
 use egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke};
 
@@ -76,6 +81,99 @@ pub enum Icon {
     Fonts,
     Link,
     Overflow,
+    // buttons that had borrowed another's icon (Insert and Add Page drew Add Slide's, …)
+    Insert,
+    AddPage,
+    Category,
+    Pivot,
+    Organize,
+    TrackChanges,
+    WordCount,
+    ObjectList,
+}
+
+/// The egui font family of Bramble Icons (theme::install_fonts loads it).
+pub const FAMILY: &str = "bramble-icons";
+
+/// The suite's chosen icon for a button, as its Bramble Icons character.
+pub fn glyph(icon: Icon) -> Option<char> {
+    Some(match icon {
+        Icon::Sidebar => '\u{F04B7}', // ph.SIDEBAR_SIMPLE
+        Icon::Insert => '\u{F1F0A}', // bo.INSERT
+        Icon::AddSlide => '\u{F1F00}', // bo.ADD_SLIDE
+        Icon::AddPage => '\u{F024D}', // ph.FILE_PLUS
+        Icon::Play => '\u{F0A25}', // ph_fill.PLAY
+        Icon::Menu => '\u{F035A}', // ph.LIST
+        Icon::Undo => '\u{F0071}', // ph.ARROW_U_UP_LEFT
+        Icon::Redo => '\u{F0072}', // ph.ARROW_U_UP_RIGHT
+        Icon::Category => '\u{F0354}', // ph.LIST_DASHES
+        Icon::Pivot => '\u{F1F0E}', // bo.PIVOT
+        Icon::Table => '\u{F052E}', // ph.TABLE
+        Icon::Chart => '\u{F0149}', // ph.CHART_PIE_SLICE
+        Icon::Text => '\u{F1F18}', // bo.TEXT_BOX
+        Icon::Shape => '\u{F1F15}', // bo.SHAPES
+        Icon::Media => '\u{F03F5}', // ph.PAPERCLIP
+        Icon::Comment => '\u{F015B}', // ph.CHAT_TEXT
+        Icon::Share => '\u{F0220}', // ph.EXPORT
+        Icon::Format => '\u{F1F07}', // bo.FORMAT_BRUSH
+        Icon::Organize => '\u{F0298}', // ph.FUNNEL_SIMPLE
+        Icon::Animate => '\u{F1F01}', // bo.ANIMATE
+        Icon::Document => '\u{F0254}', // ph.FILE_TEXT
+        Icon::TrackChanges => '\u{F1F1A}', // bo.TRACK_CHANGES
+        Icon::LayerForward => '\u{F1CF6}', // tb.STACK_FORWARD
+        Icon::LayerBackward => '\u{F1CF5}', // tb.STACK_BACKWARD
+        Icon::LayerFront => '\u{F1CF7}', // tb.STACK_FRONT
+        Icon::LayerBack => '\u{F1CF4}', // tb.STACK_BACK
+        Icon::FlipH => '\u{F1F05}', // bo.FLIP_HORIZONTAL
+        Icon::FlipV => '\u{F1F06}', // bo.FLIP_VERTICAL
+        Icon::Group => '\u{F1F08}', // bo.GROUP
+        Icon::Ungroup => '\u{F1F1B}', // bo.UNGROUP
+        Icon::Bigger => '\u{F1F17}', // bo.TEXT_BIGGER
+        Icon::Smaller => '\u{F1F19}', // bo.TEXT_SMALLER
+        Icon::Superscript => '\u{F0552}', // ph.TEXT_SUPERSCRIPT
+        Icon::Subscript => '\u{F0551}', // ph.TEXT_SUBSCRIPT
+        Icon::CopyStyle => '\u{F1F04}', // bo.COPY_STYLE
+        Icon::PasteStyle => '\u{F1F0D}', // bo.PASTE_STYLE
+        Icon::Guides => '\u{F0483}', // ph.RULER
+        Icon::Mask => '\u{F01B8}', // ph.CROP
+        Icon::RemoveBg => '\u{F1F13}', // bo.REMOVE_BACKGROUND_3
+        Icon::Lock => '\u{F0361}', // ph.LOCK_SIMPLE
+        Icon::Unlock => '\u{F0360}', // ph.LOCK_SIMPLE_OPEN
+        Icon::Fonts => '\u{F053F}', // ph.TEXT_AA
+        Icon::Link => '\u{F034E}', // ph.LINK
+        Icon::Sliders => '\u{F0BED}', // tb.ADJUSTMENTS_HORIZONTAL
+        Icon::Search => '\u{F036A}', // ph.MAGNIFYING_GLASS
+        Icon::Print => '\u{F0452}', // ph.PRINTER
+        Icon::WordCount => '\u{F0357}', // ph.LIST_NUMBERS
+        Icon::PlayWindow => '\u{F1F0F}', // bo.PLAY_WINDOW
+        Icon::Rehearse => '\u{F1F11}', // bo.REHEARSE
+        Icon::ObjectList => '\u{F0352}', // ph.LIST_BULLETS
+        Icon::Layouts => '\u{F1F0B}', // bo.LAYOUTS
+        Icon::Skip => '\u{F1F16}', // bo.SKIP_SLIDE
+        Icon::Record => '\u{F1F10}', // bo.RECORD
+        Icon::Outdent => '\u{F1F0C}', // bo.OUTDENT
+        Icon::Indent => '\u{F1F09}', // bo.INDENT
+        Icon::Connect => '\u{F1F03}', // bo.CONNECTION
+        _ => return None,
+    })
+}
+
+/// Colors' icon: a colour wheel, white at the centre (the Mac's).
+fn color_wheel(painter: &Painter, r: Rect) {
+    let c = r.center();
+    let rad = r.width() * 9.75 / 24.0;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(c, Color32::WHITE);
+    let n = 48;
+    for i in 0..=n {
+        let a = i as f32 / n as f32 * std::f32::consts::TAU;
+        let (sn, cs) = a.sin_cos();
+        mesh.colored_vertex(pos2(c.x + rad * cs, c.y + rad * sn), egui::ecolor::Hsva::new(i as f32 / n as f32, 0.85, 1.0, 1.0).into());
+        if i > 0 {
+            mesh.add_triangle(0, i, i + 1);
+        }
+    }
+    painter.add(Shape::mesh(mesh));
 }
 
 fn p(r: Rect, x: f32, y: f32) -> Pos2 {
@@ -103,6 +201,25 @@ fn arc(r: Rect, cx: f32, cy: f32, rad: f32, a0: f32, a1: f32) -> Vec<Pos2> {
 }
 
 pub fn draw(painter: &Painter, r: Rect, icon: Icon, color: Color32) {
+    if icon == Icon::Palette {
+        return color_wheel(painter, r);
+    }
+    if let Some(ch) = glyph(icon) {
+        let fam = egui::FontFamily::Name(FAMILY.into());
+        if painter.ctx().fonts(|f| f.definitions().families.contains_key(&fam)) {
+            // the font's em is the icons' 24-unit grid, so the em square fills `r`
+            painter.text(r.center(), egui::Align2::CENTER_CENTER, ch, egui::FontId::new(r.width(), fam), color);
+            return;
+        }
+    }
+    let icon = match icon {
+        Icon::Insert | Icon::AddPage => Icon::AddSlide,
+        Icon::Category | Icon::WordCount | Icon::ObjectList => Icon::List,
+        Icon::Pivot => Icon::Table,
+        Icon::Organize => Icon::Sliders,
+        Icon::TrackChanges => Icon::Comment,
+        other => other,
+    };
     let k = r.width() / 24.0;
     let s = Stroke::new((1.6 * k).max(1.2), color);
     use std::f32::consts::PI;
@@ -430,6 +547,8 @@ pub fn draw(painter: &Painter, r: Rect, icon: Icon, color: Color32) {
             painter.circle_filled(p(r, 14.5, 10.0), 1.0 * k, color);
             painter.add(Shape::line(arc(r, 12.0, 12.5, 3.5, 0.3, PI - 0.3), s));
         }
+        // (drawn as the icons they stand in for, above)
+        Icon::Insert | Icon::AddPage | Icon::Category | Icon::Pivot | Icon::Organize | Icon::TrackChanges | Icon::WordCount | Icon::ObjectList => {}
     }
 }
 

@@ -275,6 +275,10 @@ fn load_fallback_fonts(ctx: &egui::Context) {
         }
     }
     color_emoji(&mut fonts);
+    // the toolbar's icons (icons::glyph): Bramble Icons, its own family
+    static ICONS: &[u8] = include_bytes!("../data/icons/BrambleIcons.ttf");
+    fonts.font_data.insert(crate::icons::FAMILY.into(), std::sync::Arc::new(egui::FontData::from_static(ICONS)));
+    fonts.families.insert(egui::FontFamily::Name(crate::icons::FAMILY.into()), vec![crate::icons::FAMILY.into()]);
     ctx.set_fonts(fonts);
 }
 

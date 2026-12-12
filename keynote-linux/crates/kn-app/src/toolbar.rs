@@ -48,7 +48,7 @@ pub const ITEMS: &[Def] = &[
     d(INSPECTOR, "Format", "Show or hide format and style options.", Icon::Format),
     d("KNMacToolbarItemPlayInWindow", "Play in Window", "Play the slideshow from the selected slide in a resizable window.", Icon::PlayWindow),
     d("KNMacToolbarItemRehearse", "Rehearse", "Rehearse the slideshow.", Icon::Rehearse),
-    d("TSKToolbarItemObjectList", "Object List", "Show or hide the object list.", Icon::List),
+    d("TSKToolbarItemObjectList", "Object List", "Show or hide the object list.", Icon::ObjectList),
     d("KNMacToolbarItemEditLayouts", "Layouts", "Edit the slide layouts.", Icon::Layouts),
     d("KNMacToolbarItemSkipSlide", "Skip", "Skip or include selected slides when playing the slideshow.", Icon::Skip),
     d("KNMacToolbarItemRecord", "Record", "Record the slideshow and narration.", Icon::Record),
