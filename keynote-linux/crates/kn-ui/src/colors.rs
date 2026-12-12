@@ -523,49 +523,84 @@ pub fn color_well(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug,
     let sresp = ui.interact(swatch, id.with("swatch"), Sense::click());
     let wresp = ui.interact(wheel, id.with("wheel"), Sense::click());
     let p = ui.painter();
-    // one capsule: the swatch, then the wheel button
+    // one capsule: the colour filling its left part (the Mac's well), then the wheel button
     p.rect_filled(r, 6.0, ui.visuals().widgets.inactive.weak_bg_fill);
-    let sw = swatch.shrink2(vec2(3.0, 3.0));
+    let left = egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 };
     if c.a() < 255 {
-        checker_rounded(p, sw, 4.0);
+        checker_rounded(p, swatch, 6.0);
     }
-    p.rect_filled(sw, 4.0, *c);
-    p.rect_stroke(sw, 4.0, Stroke::new(1.0, Color32::from_black_alpha(60)), egui::StrokeKind::Inside);
-    for k in 0..24 {
-        let a0 = k as f32 / 24.0 * std::f32::consts::TAU;
-        let a1 = (k + 1) as f32 / 24.0 * std::f32::consts::TAU;
-        let cc = wheel.center();
-        let col = to32(hsv_to_rgb(k as f32 / 24.0, 0.85, 1.0), 255);
-        p.add(Shape::convex_polygon(vec![cc, cc + vec2(a0.cos(), -a0.sin()) * 8.0, cc + vec2(a1.cos(), -a1.sin()) * 8.0], col, Stroke::NONE));
-    }
+    p.rect_filled(swatch, left, *c);
+    p.rect_stroke(swatch, left, Stroke::new(1.0, Color32::from_black_alpha(60)), egui::StrokeKind::Inside);
+    // the suite's colour wheel (white at its centre), as the toolbar's Colors
+    crate::icons::draw(p, Rect::from_center_size(wheel.center(), vec2(21.3, 21.3)), crate::icons::Icon::Palette, Color32::WHITE);
     p.circle_stroke(wheel.center(), 8.0, Stroke::new(1.0, Color32::from_black_alpha(60)));
-    if sresp.hovered() || wresp.hovered() {
+    // hovering the colour: a pop-up arrow at its right, white in a see-through dark circle so
+    // it shows on light colours too
+    if sresp.hovered() {
+        let cc = pos2(swatch.max.x - 11.0, swatch.center().y);
+        p.circle_filled(cc, 7.5, Color32::from_black_alpha(110));
+        crate::icons::draw(p, Rect::from_center_size(cc + vec2(0.0, 0.5), vec2(10.0, 10.0)), crate::icons::Icon::ChevronDown, Color32::WHITE);
+    }
+    if wresp.hovered() {
         p.rect_stroke(r, 6.0, Stroke::new(1.0, crate::theme::ACCENT()), egui::StrokeKind::Inside);
     }
     let mut changed = false;
-    // the presets popover
-    egui::Popup::from_toggle_button_response(&sresp).close_behavior(egui::PopupCloseBehavior::CloseOnClick).show(|ui| {
-        ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
+    // the presets popover: a compact grid under the well, its arrow pointing at the pop-up
+    // arrow on the colour, no wider than the Format pane (the Mac's)
+    let open_id = id.with("presets-open");
+    let mut open = ui.ctx().data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+    if sresp.clicked() {
+        open = !open;
+    }
+    if open {
         let presets = presets();
-        egui::Grid::new(id.with("presets")).spacing(vec2(3.0, 3.0)).show(ui, |ui| {
+        let (cols, cell, gap, pad, beak) = (12usize, 16.0f32, 3.0f32, 8.0f32, 7.0f32);
+        let rows = presets.len().div_ceil(cols);
+        let size = vec2(cols as f32 * cell + (cols - 1) as f32 * gap + 2.0 * pad, rows as f32 * cell + (rows - 1) as f32 * gap + 2.0 * pad);
+        let tip = pos2(swatch.max.x - 11.0, swatch.max.y + 2.0);
+        let screen = ui.ctx().content_rect();
+        let x0 = (tip.x - size.x + 24.0).clamp(screen.min.x + 6.0, (screen.max.x - size.x - 6.0).max(screen.min.x + 6.0));
+        let body = Rect::from_min_size(pos2(x0, tip.y + beak), size);
+        let mut picked = false;
+        egui::Area::new(id.with("presets-area")).order(egui::Order::Foreground).fixed_pos(body.min - vec2(0.0, beak)).show(ui.ctx(), |ui| {
+            let (_, _) = ui.allocate_exact_size(size + vec2(0.0, beak), Sense::hover());
+            let p = ui.painter();
+            let fill = ui.visuals().window_fill;
+            let stroke = ui.visuals().window_stroke;
+            p.add(egui::Shape::Rect(egui::epaint::RectShape::filled(body.translate(vec2(0.0, 3.0)).expand(2.0), 10.0, Color32::from_black_alpha(40))));
+            p.rect_filled(body, 9.0, fill);
+            p.rect_stroke(body, 9.0, stroke, egui::StrokeKind::Inside);
+            // the arrow: a triangle up to the tip, its base hidden in the body's edge
+            let bx = tip.x.clamp(body.min.x + 14.0, body.max.x - 14.0);
+            p.add(Shape::convex_polygon(vec![pos2(bx - beak - 1.0, body.min.y + 1.0), pos2(bx, tip.y), pos2(bx + beak + 1.0, body.min.y + 1.0)], fill, Stroke::NONE));
+            p.line_segment([pos2(bx - beak - 0.5, body.min.y + 0.5), pos2(bx, tip.y + 0.5)], stroke);
+            p.line_segment([pos2(bx, tip.y + 0.5), pos2(bx + beak + 0.5, body.min.y + 0.5)], stroke);
             for (i, pc) in presets.iter().enumerate() {
-                let (q, resp) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::click());
-                ui.painter().rect_filled(q, 2.0, *pc);
-                ui.painter().rect_stroke(q, 2.0, Stroke::new(1.0, Color32::from_black_alpha(50)), egui::StrokeKind::Inside);
+                let q = Rect::from_min_size(body.min + vec2(pad + (i % cols) as f32 * (cell + gap), pad + (i / cols) as f32 * (cell + gap)), vec2(cell, cell));
+                let resp = ui.interact(q, id.with(("preset", i)), Sense::click());
+                p.rect_filled(q, 3.0, *pc);
+                p.rect_stroke(q, 3.0, Stroke::new(1.0, Color32::from_black_alpha(50)), egui::StrokeKind::Inside);
                 if pc.to_opaque() == c.to_opaque() {
-                    ui.painter().rect_stroke(q.expand(1.5), 3.0, Stroke::new(2.0, crate::theme::ACCENT()), egui::StrokeKind::Outside);
+                    p.rect_stroke(q.expand(1.5), 4.0, Stroke::new(2.0, crate::theme::ACCENT()), egui::StrokeKind::Outside);
+                } else if resp.hovered() {
+                    p.rect_stroke(q.expand(1.0), 4.0, Stroke::new(1.5, crate::theme::TEXT()), egui::StrokeKind::Outside);
                 }
                 if resp.clicked() {
                     // (the well's opacity stays)
                     *c = Color32::from_rgba_unmultiplied(pc.r(), pc.g(), pc.b(), c.a());
                     changed = true;
-                }
-                if i % 12 == 11 {
-                    ui.end_row();
+                    picked = true;
                 }
             }
         });
-    });
+        // a pick, a click elsewhere or Escape closes it
+        let (clicked_at, esc) = ui.ctx().input(|i| (i.pointer.any_click().then(|| i.pointer.interact_pos()).flatten(), i.key_pressed(egui::Key::Escape)));
+        let outside = clicked_at.is_some_and(|q| !body.expand2(vec2(0.0, beak)).contains(q) && !swatch.contains(q));
+        if picked || esc || outside {
+            open = false;
+        }
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(open_id, open));
     // the wheel button: the Colors window edits this well's colour
     if wresp.on_hover_text("Show Colors").clicked() {
         ui.ctx().data_mut(|d| {
