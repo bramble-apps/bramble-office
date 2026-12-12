@@ -1352,7 +1352,7 @@ class _ImagePaneState extends State<ImagePane> {
     return EguiColumn(children: [
       ...dSection('File Info'),
       Row(children: [
-        DesktopIcon(DIcon.file, size: 18, color: look.textDim),
+        DesktopIcon(DIcon.fileMissing, size: kPanelIconTouch, color: look.textDim),
         const SizedBox(width: 8),
         Expanded(child: DLabel(s['name'] as String? ?? 'Image')),
         GestureDetector(
@@ -1363,34 +1363,15 @@ class _ImagePaneState extends State<ImagePane> {
           child: SizedBox(
             width: 48,
             height: 36,
-            child: CustomPaint(painter: _FnPaint((c, sz) {
-              final f = Rect.fromCenter(center: sz.center(Offset.zero), width: 14, height: 10);
-              final p = Paint()
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 1.2
-                ..color = look.text;
-              c.drawRRect(RRect.fromRectAndRadius(f.deflate(0.6), const Radius.circular(1.5)), p);
-              c.drawLine(f.topLeft + const Offset(0, 2), f.topLeft + const Offset(5, 2), p);
-            })),
+            child: CustomPaint(painter: _FnPaint((c, sz) => drawPanelIcon(c, Offset.zero & sz, DIcon.replace, look.text, size: kPanelIconTouch))),
           ),
         ),
       ]),
       const DSeparator(),
       Row(children: [
-        _tile(look, editing ? 'Done' : 'Edit Mask', editing, (c, ctr, p) {
-          c.drawLine(ctr + const Offset(-4, -8), ctr + const Offset(-4, 4), p);
-          c.drawLine(ctr + const Offset(-4, 4), ctr + const Offset(8, 4), p);
-          c.drawLine(ctr + const Offset(-8, -4), ctr + const Offset(4, -4), p);
-          c.drawLine(ctr + const Offset(4, -4), ctr + const Offset(4, 8), p);
-        }, () => put('command', 'Edit Mask')),
+        _tile(look, editing ? 'Done' : 'Edit Mask', editing, (c, ctr, p) => drawPanelIcon(c, Rect.fromCenter(center: ctr, width: 1, height: 1), DIcon.mask, p.color, size: kPanelIconTouch), () => put('command', 'Edit Mask')),
         const SizedBox(width: 8),
-        _tile(look, 'Auto Crop', false, (c, ctr, p) {
-          final r = Rect.fromCenter(center: ctr, width: 14, height: 12);
-          for (final (a, b) in [(r.topLeft, const Offset(4, 0)), (r.topLeft, const Offset(0, 4)), (r.topRight, const Offset(-4, 0)), (r.topRight, const Offset(0, 4)), (r.bottomLeft, const Offset(4, 0)), (r.bottomLeft, const Offset(0, -4)), (r.bottomRight, const Offset(-4, 0)), (r.bottomRight, const Offset(0, -4))]) {
-            c.drawLine(a, a + b, p);
-          }
-          c.drawRRect(RRect.fromRectAndRadius(r.deflate(3.5), const Radius.circular(1)), p);
-        }, () => put('command', 'Auto Crop')),
+        _tile(look, 'Auto Crop', false, (c, ctr, p) => drawPanelIcon(c, Rect.fromCenter(center: ctr, width: 1, height: 1), DIcon.autoCrop, p.color, size: kPanelIconTouch), () => put('command', 'Auto Crop')),
       ]),
       DButton(height: 26, onTap: () => put('command', 'Remove Background'), child: const Text('Remove Background')),
       if (s['masked'] == true) DButton(height: 26, onTap: () => put('command', 'Reset Mask'), child: const Text('Reset Mask')),
@@ -1506,8 +1487,8 @@ class ChartPane extends StatelessWidget {
       ..._chartSection('Chart Font'),
       _hrow([
         Expanded(child: DCombo<String>(text: font, items: () => [for (final f in fonts) DChoice(f, f, on: f == font)], onPick: (f) => put('font', f))),
-        DButton(onTap: () => put('fontScale', 1 / 1.11), child: Text('A', style: Look.font(13, look.text))),
-        DButton(onTap: () => put('fontScale', 1.11), child: Text('A', style: Look.font(19, look.text))),
+        DButton(onTap: () => put('fontScale', 1 / 1.11), child: const DIconBox(DIcon.smaller, size: kPanelIconTouch)),
+        DButton(onTap: () => put('fontScale', 1.11), child: const DIconBox(DIcon.bigger, size: kPanelIconTouch)),
       ]),
       ..._chartSection('Chart Type'),
       DCombo<String>(text: types.firstWhere((t) => t.$1 == type, orElse: () => (type, type)).$2, items: () => [for (final t in types) DChoice(t.$2, t.$1, on: t.$1 == type)], onPick: (t) => put('type', t)),
@@ -1718,9 +1699,9 @@ class _TablePaneState extends State<TablePane> {
       DRow('Columns', DStepper(value: d('cols'), min: 1, max: 999, onChanged: (v) => put('cols', v))),
       Row(children: [
         Expanded(child: DLabel('Table Font Size  ${d('fontSize').toStringAsFixed(0)} pt')),
-        DButton(width: 44, onTap: () => put('fontSmaller', true), child: Text('A', style: Look.font(13, look.text))),
+        DButton(width: 44, onTap: () => put('fontSmaller', true), child: const DIconBox(DIcon.smaller, size: kPanelIconTouch)),
         const SizedBox(width: 8),
-        DButton(width: 44, onTap: () => put('fontBigger', true), child: Text('A', style: Look.font(19, look.text))),
+        DButton(width: 44, onTap: () => put('fontBigger', true), child: const DIconBox(DIcon.bigger, size: kPanelIconTouch)),
       ]),
       ...dSection('Table Outline'),
       StrokeEditor(stroke: s['outline'] as Map<String, dynamic>?, onChanged: (v) => put('outline', v)),
@@ -1878,30 +1859,9 @@ class _GridlinePainter extends CustomPainter {
   final Look look;
   @override
   void paint(Canvas c, Size size) {
-    final b = Rect.fromCenter(center: size.center(Offset.zero), width: 20, height: 16);
-    final thin = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = look.gray(0x90);
-    final bold = Paint()
-      ..strokeWidth = 2
-      ..color = on ? Colors.white : look.gray(0xee);
-    c.drawRRect(RRect.fromRectAndRadius(b.deflate(0.5), const Radius.circular(1)), thin);
-    final x1 = b.left + b.width / 3, x2 = b.left + 2 * b.width / 3, y1 = b.top + b.height / 3, y2 = b.top + 2 * b.height / 3;
-    switch (g) {
-      case 0:
-        c.drawLine(Offset(b.left, y1), Offset(b.right, y1), bold);
-        c.drawLine(Offset(b.left, y2), Offset(b.right, y2), bold);
-      case 1:
-        c.drawLine(Offset(x1, b.top), Offset(x1, b.bottom), bold);
-        c.drawLine(Offset(x2, b.top), Offset(x2, b.bottom), bold);
-      case 2:
-        c.drawLine(Offset(b.left, y1), Offset(b.right, y1), bold);
-      case 3:
-        c.drawLine(Offset(x1, b.top), Offset(x1, b.bottom), bold);
-      default:
-        c.drawLine(Offset(b.left, y2), Offset(b.right, y2), bold);
-    }
+    // body rows, body columns, header row, header column, footer (the icon font's, tblinsp)
+    const icons = [DIcon.borderMiddle, DIcon.borderCenter, DIcon.borderTop, DIcon.borderLeft, DIcon.borderBottom];
+    drawPanelIcon(c, Offset.zero & size, icons[g.clamp(0, 4)], on ? Colors.white : look.gray(0xee), size: kPanelIconTouch);
   }
 
   @override
@@ -2066,29 +2026,9 @@ class _EdgesPainter extends CustomPainter {
   final Look look;
   @override
   void paint(Canvas c, Size size) {
-    // All, Inside, Outside / Left, Center, Right / Top, Middle, Bottom
-    final b = Rect.fromCenter(center: size.center(Offset.zero), width: 14, height: 14);
-    final thin = Paint()
-      ..strokeWidth = 1
-      ..color = look.gray(0x80);
-    final bold = Paint()
-      ..strokeWidth = 2
-      ..color = on ? Colors.white : look.gray(0xee);
-    final cx = b.center.dx, cy = b.center.dy;
-    final lines = [
-      ((b.topLeft, b.topRight), e == 0 || e == 2 || e == 6),
-      ((b.bottomLeft, b.bottomRight), e == 0 || e == 2 || e == 8),
-      ((b.topLeft, b.bottomLeft), e == 0 || e == 2 || e == 3),
-      ((b.topRight, b.bottomRight), e == 0 || e == 2 || e == 5),
-      ((Offset(b.left, cy), Offset(b.right, cy)), e == 0 || e == 1 || e == 7),
-      ((Offset(cx, b.top), Offset(cx, b.bottom)), e == 0 || e == 1 || e == 4),
-    ];
-    for (final ((a, z), _) in lines) {
-      c.drawLine(a, z, thin);
-    }
-    for (final ((a, z), strong) in lines) {
-      if (strong) c.drawLine(a, z, bold);
-    }
+    // All, Inside, Outside / Left, Center, Right / Top, Middle, Bottom (the icon font's, tblinsp)
+    const icons = [DIcon.borderAll, DIcon.borderInside, DIcon.borderOutside, DIcon.borderLeft, DIcon.borderCenter, DIcon.borderRight, DIcon.borderTop, DIcon.borderMiddle, DIcon.borderBottom];
+    drawPanelIcon(c, Offset.zero & size, icons[e.clamp(0, 8)], on ? Colors.white : look.gray(0xee), size: kPanelIconTouch);
   }
 
   @override

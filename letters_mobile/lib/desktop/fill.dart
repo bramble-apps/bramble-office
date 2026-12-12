@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import 'icons.dart';
 import 'look.dart';
 import 'widgets.dart';
 
@@ -75,7 +76,7 @@ class FillEditor extends StatelessWidget {
         const SizedBox(width: 8),
         DColorWell(color: to, onChanged: (c) => put(from, c, angle)),
         const Spacer(),
-        DButton(onTap: () => put(to, from, angle), child: const Text('⇄')),
+        DButton(onTap: () => put(to, from, angle), child: const DIconBox(DIcon.reverse, size: kPanelIconTouch)),
       ]),
       DRow('Angle', DStepper(value: angle, min: 0, max: 360, suffix: '°', onChanged: (a) => put(from, to, a))),
     ];
@@ -361,7 +362,7 @@ class _AdvancedGradientState extends State<AdvancedGradient> {
             final n = stops.length;
             _commit([for (var i = 0; i < n; i++) (1 - stops[n - 1 - i].$1, stops[n - 1 - i].$2, n - i - 2 >= 0 ? 1 - stops[n - i - 2].$3 : 0.5)]);
           },
-          child: const Text('⇄'),
+          child: const DIconBox(DIcon.reverse, size: kPanelIconTouch),
         ),
       ]),
       if (!radial) DRow('Angle', DStepper(value: angle, min: 0, max: 360, suffix: '°', onChanged: (a) => _commit(stops, angle: a))),
