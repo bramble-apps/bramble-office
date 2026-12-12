@@ -447,14 +447,41 @@ pub fn recording(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<u64>(recording_id())).is_some_and(|f| f + 1 >= now)
 }
 
+#[derive(Clone)]
 enum Press {
     Cancel,
     Chord(Chord),
 }
 
+fn press_id() -> egui::Id {
+    egui::Id::unique("kn-keys-press")
+}
+
+/// Called first thing each frame (`kn_ui::begin_frame`): while a shortcut field waits for keys,
+/// its press is taken here, before the app's menus and shortcut handlers can act on it (they
+/// ran Ctrl+B, Ctrl+Shift+K… as commands, so only a bare key ever reached the field).
+pub fn begin_frame(ctx: &egui::Context) {
+    if !recording(ctx) {
+        return;
+    }
+    if let Some(p) = take_press_from(ctx) {
+        ctx.data_mut(|d| d.insert_temp(press_id(), p));
+    }
+}
+
 /// The first key press this frame; every key and text event is taken so nothing else acts on it.
 fn take_press(ui: &egui::Ui) -> Option<Press> {
-    ui.input_mut(|i| {
+    // the press begin_frame kept, else one still in this frame's input
+    let kept = ui.ctx().data_mut(|d| {
+        let p = d.get_temp::<Press>(press_id());
+        d.remove::<Press>(press_id());
+        p
+    });
+    kept.or_else(|| take_press_from(ui.ctx()))
+}
+
+fn take_press_from(ctx: &egui::Context) -> Option<Press> {
+    ctx.input_mut(|i| {
         let mut out = None;
         let mut clip = None;
         i.events.retain(|e| match e {
@@ -750,6 +777,41 @@ mod tests {
         assert_eq!(Chord::from_event(Modifiers::COMMAND | Modifiers::SHIFT, Key::Plus), c("Ctrl++"));
         assert_eq!(Chord::parse("Ctrl+Super+F"), None);
         assert_eq!(c("Ctrl+Shift+Z").shortcut(), KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z));
+    }
+
+    /// A field waiting for keys gets Ctrl+Shift+K even though the app's shortcut handler (run
+    /// before the settings window is drawn) would take that combination.
+    #[test]
+    fn field_gets_modified_keys_before_app_shortcuts() {
+        let ctx = egui::Context::default();
+        let k = cmds();
+        let mut b = Bindings::default();
+        let key = egui::Id::unique(("kn-keys", "t"));
+        ctx.data_mut(|d| d.insert_temp(key, State { recording: Some("Show Rulers".into()), ..Default::default() }));
+        let mut frame = |events: Vec<Event>, b: &mut Bindings| {
+            let input = egui::RawInput { events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                crate::begin_frame(ui.ctx());
+                // the app's own shortcuts, as every app runs them before its windows
+                let mods = Modifiers::COMMAND | Modifiers::SHIFT;
+                ui.ctx().input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(mods, Key::K)));
+                ui.ctx().input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::B)));
+                page(ui, "t", &k, &[], b);
+            });
+            out.textures_delta.clear();
+        };
+        frame(vec![], &mut b);
+        let m = Modifiers::CTRL | Modifiers::COMMAND | Modifiers::SHIFT;
+        frame(vec![Event::Key { key: Key::K, physical_key: None, pressed: true, repeat: false, modifiers: m }], &mut b);
+        frame(vec![], &mut b);
+        assert_eq!(b.chord("Show Rulers", None), Some(c("Ctrl+Shift+K")));
+        // and a three-key one with Alt
+        ctx.data_mut(|d| d.insert_temp(key, State { recording: Some("Show Rulers".into()), ..Default::default() }));
+        frame(vec![], &mut b);
+        let m = Modifiers::CTRL | Modifiers::COMMAND | Modifiers::ALT;
+        frame(vec![Event::Key { key: Key::R, physical_key: None, pressed: true, repeat: false, modifiers: m }], &mut b);
+        frame(vec![], &mut b);
+        assert_eq!(b.chord("Show Rulers", None), Some(c("Ctrl+Alt+R")));
     }
 
     #[test]

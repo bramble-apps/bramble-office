@@ -47,6 +47,8 @@ pub mod winframe;
 /// Android, files picked in the system picker (they arrive as dropped files) and the on-screen
 /// keyboard.
 pub fn begin_frame(ctx: &egui::Context) {
+    // first: a Settings > Shortcuts field waiting for keys takes the press before any shortcut
+    keys::begin_frame(ctx);
     touch::frame(ctx);
     lite::frame(ctx);
     #[cfg(target_os = "android")]
