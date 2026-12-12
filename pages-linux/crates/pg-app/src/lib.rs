@@ -40,6 +40,8 @@ mod inspector;
 mod dlgapi;
 #[cfg(not(target_arch = "wasm32"))]
 mod inspapi;
+#[cfg(not(target_arch = "wasm32"))]
+mod grammarapi;
 mod look;
 mod mask;
 mod menus;

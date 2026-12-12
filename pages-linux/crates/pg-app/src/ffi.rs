@@ -43,6 +43,9 @@ fn with<T: Default>(f: impl FnOnce(&mut Host) -> T) -> T {
                     crate::tabs::closing_step(&mut h.app, &h.ctx);
                     h.app.refresh();
                     crate::canvas::settle(&mut h.app);
+                    // the grammar checker takes the settings; the pane's list goes with the pane
+                    crate::grammar_ui::sync(&h.app, &h.ctx);
+                    crate::spelling::tick(&mut h.app);
                     // what the commands put on the clipboard
                     let copied = h.ctx.output_mut(|o| {
                         let mut t = None;
@@ -179,6 +182,20 @@ pub extern "C" fn lt_view(width: f32, height: f32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn lt_inspector() -> *mut c_char {
     json_out(with(|h| Some(crate::inspapi::state(&mut h.app))))
+}
+
+/// Grammar, spelling and Readability (grammarapi::call): "marks" ({first, last, settled}: the
+/// marks on those pages), "open" ({i}: a mark tapped, its card), "card", "act" ({action}: a
+/// card's button), "close", "problems" (Format > Review's pane), "pane" ({do, …}: its
+/// controls), "settings" (Settings > Grammar), "set" ({…}: a change there). `args` is JSON.
+#[unsafe(no_mangle)]
+pub extern "C" fn lt_grammar(method: *const c_char, args: *const c_char) -> *mut c_char {
+    let (m, a) = (arg(method), arg(args));
+    let v: Value = serde_json::from_str(&a).unwrap_or(Value::Null);
+    json_out(with(|h| {
+        let ctx = h.ctx.clone();
+        Some(crate::grammarapi::call(&mut h.app, &ctx, &m, &v))
+    }))
 }
 
 /// Changes an inspector control: `key` as lt_inspector names it, `value` JSON.
@@ -781,5 +798,86 @@ mod tests {
         assert_ne!(lt_strip_key(0, 0), key);
         let ch = json(lt_chrome());
         assert!(ch["toolbar"].as_array().unwrap().len() > 5);
+    }
+
+    fn grammar(m: &str, a: Value) -> Value {
+        let (m, a) = (CString::new(m).unwrap(), CString::new(a.to_string()).unwrap());
+        json(lt_grammar(m.as_ptr(), a.as_ptr()))
+    }
+
+    /// Harper's marks with their places, a mark's card and its fix, the Problems pane on both
+    /// sides, and Settings > Grammar: all as data.
+    #[test]
+    fn grammar_api() {
+        let home = std::env::temp_dir().join("letters-ffi-grammar-test");
+        let _ = std::fs::remove_dir_all(&home);
+        let c = CString::new(home.to_string_lossy().as_bytes()).unwrap();
+        lt_home(c.as_ptr());
+        lt_init(800.0, 1000.0);
+        let g = json(lt_geometry());
+        let page = g["pages"][0].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect::<Vec<_>>();
+        let zoom = g["zoom"].as_f64().unwrap() as f32;
+        let scroll = (g["scroll"][0].as_f64().unwrap() as f32, g["scroll"][1].as_f64().unwrap() as f32);
+        let (x, y) = ((page[0] + 100.0 - scroll.0) * zoom, (page[1] + 100.0 - scroll.1) * zoom);
+        lt_pointer(1, x, y, 0, false, false);
+        lt_pointer(2, x, y, 0, false, false);
+        let t = CString::new("This is a apple. The committee was informed by the chairman that the meeting, which had been scheduled for the afternoon, would be postponed indefinitely.").unwrap();
+        lt_text(t.as_ptr());
+        // (Harper reads on its own thread: ask until it's done)
+        let mut m = Value::Null;
+        for _ in 0..400 {
+            m = grammar("marks", json!({ "first": 0, "last": 0, "settled": true }));
+            if m["pending"] == 0 && m["marks"].as_array().is_some_and(|a| !a.is_empty()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let marks = m["marks"].as_array().cloned().unwrap_or_default();
+        let an = marks.iter().position(|k| k["kind"] != "Spelling" && k["ours"] == false).unwrap_or_else(|| panic!("a grammar mark: {m}"));
+        let r = &marks[an]["rects"][0];
+        assert_eq!(r[0], 0, "on the first page");
+        assert!(r[3].as_f64().unwrap() > r[1].as_f64().unwrap());
+        // its card, and its fix applied
+        let card = grammar("open", json!({ "i": marks[an]["i"] }));
+        assert!(card["title"].is_string() && card["ignore"].is_string(), "{card}");
+        let fix = card["fixes"].as_array().and_then(|f| f.iter().find(|f| f["label"] == "an")).cloned().unwrap_or_else(|| panic!("the an fix: {card}"));
+        grammar("act", json!({ "action": fix["action"] }));
+        let s = json(lt_status());
+        assert_eq!(s["canUndo"], true);
+        // Format > Review: the pane's list, then its Readability side with the hard sentence
+        let k = CString::new("insp.tab").unwrap();
+        let one = CString::new("1").unwrap();
+        lt_inspector_set(k.as_ptr(), one.as_ptr());
+        assert_eq!(json(lt_inspector())["pane"], "problems");
+        let p = grammar("problems", Value::Null);
+        assert!(p["list"].is_array() && p["report"].is_null(), "{p}");
+        let p = grammar("pane", json!({ "do": "tab", "tab": 1 }));
+        let r = &p["report"];
+        assert!(r["gradeText"].as_str().is_some_and(|g| g.starts_with("Grade") || g == "Post-graduate"), "{p}");
+        assert!(r["sentences"][0]["n"].as_u64().unwrap() + r["sentences"][1]["n"].as_u64().unwrap() >= 1, "a hard sentence: {r}");
+        let m = grammar("marks", json!({ "first": 0, "last": 0 }));
+        assert!(m["marks"].as_array().unwrap().iter().any(|k| k["ours"] == true && k["sentence"] == true), "Readability's tints: {m}");
+        // an eye hides a kind's marks
+        let shown = grammar("pane", json!({ "do": "toggle", "kind": "Passive", "show": true }));
+        let before = shown["report"]["weakeners"]["hidden"].as_u64().unwrap();
+        let p = grammar("pane", json!({ "do": "toggle", "kind": "Passive", "show": false }));
+        assert_eq!(p["report"]["weakeners"]["hidden"].as_u64().unwrap(), before + 1);
+        grammar("pane", json!({ "do": "toggle", "kind": "Passive", "show": true }));
+        // Settings > Grammar: Harper's rules in groups, one switched off and back
+        let mut st = Value::Null;
+        for _ in 0..400 {
+            st = grammar("settings", Value::Null);
+            if st["loading"] != true {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(st["total"].as_u64().unwrap() > 300, "{}", st["total"]);
+        let on = st["count"].as_u64().unwrap();
+        let st2 = grammar("set", json!({ "rule": "RepeatedWords", "on": false }));
+        assert_eq!(st2["count"].as_u64().unwrap(), on - 1);
+        assert_eq!(st2["customized"], true);
+        let st3 = grammar("set", json!({ "restore": true }));
+        assert_eq!(st3["count"].as_u64().unwrap(), on);
     }
 }
