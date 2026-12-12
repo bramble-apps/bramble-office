@@ -21,7 +21,12 @@ class KindDot extends StatelessWidget {
   const KindDot(this.color, {super.key});
   final Color color;
   @override
-  Widget build(BuildContext context) => Container(width: 8, height: 8, margin: const EdgeInsets.symmetric(horizontal: 1), decoration: BoxDecoration(color: color, shape: BoxShape.circle));
+  Widget build(BuildContext context) => Container(
+    width: 8,
+    height: 8,
+    margin: const EdgeInsets.symmetric(horizontal: 1),
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  );
 }
 
 /// A suggestion: a tinted pill in the issue's colour (grammar_ui::suggestion_button).
@@ -57,9 +62,11 @@ class _PillState extends State<_Pill> {
           borderRadius: BorderRadius.circular(6),
           border: Border.all(color: c.withValues(alpha: _down ? 0.8 : 0.45)),
         ),
-        child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-          Text(widget.label, style: Look.font(14.5, text, bold: true).copyWith(height: 1.2)),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [Text(widget.label, style: Look.font(14.5, text, bold: true).copyWith(height: 1.2))],
+        ),
       ),
     );
   }
@@ -79,9 +86,12 @@ class _Outline extends StatelessWidget {
       child: Container(
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: look.gray(0x58))),
-        alignment: Alignment.center,
-        child: Text(label, style: Look.font(14.5, look.text)),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: look.gray(0x58)),
+        ),
+        // (as wide as its label)
+        child: Center(widthFactor: 1, child: Text(label, style: Look.font(14.5, look.text))),
       ),
     );
   }
@@ -99,7 +109,10 @@ class _Link extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: SizedBox(height: 36, child: Center(widthFactor: 1, child: Text(label, style: Look.font(size, look.accent)))),
+      child: SizedBox(
+        height: 36,
+        child: Center(widthFactor: 1, child: Text(label, style: Look.font(size, look.accent))),
+      ),
     );
   }
 }
@@ -115,7 +128,11 @@ class _InfoButton extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: SizedBox(width: 36, height: 36, child: Center(child: Text('ⓘ', style: Look.font(16, open ? look.accent : look.textDim)))),
+      child: SizedBox(
+        width: 36,
+        height: 36,
+        child: Center(child: Text('ⓘ', style: Look.font(16, open ? look.accent : look.textDim))),
+      ),
     );
   }
 }
@@ -129,7 +146,11 @@ class _InfoText extends StatelessWidget {
     final look = LookScope.of(context);
     return Container(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: look.text.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(8), border: Border.all(color: look.separator)),
+      decoration: BoxDecoration(
+        color: look.text.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: look.separator),
+      ),
       child: Text(text, style: Look.font(13.5, look.text).copyWith(height: 1.3)),
     );
   }
@@ -187,55 +208,76 @@ class _GrammarCardState extends State<GrammarCard> {
     final border = look.gray(0x48);
     final body = Container(
       width: w,
-      padding: const EdgeInsets.all(16),
+      // (the buttons' touch room counted in: the visible gaps top and bottom match the sides)
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
       decoration: BoxDecoration(
         color: look.panel,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: border),
         boxShadow: const [BoxShadow(color: Color(0x5A000000), blurRadius: 16, offset: Offset(0, 4))],
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        // (the row as tall as its buttons; the title's line in the middle)
-        SizedBox(
-          height: 36,
-          child: Row(children: [
-            KindDot(col),
-            const SizedBox(width: 8),
-            Flexible(child: Text(c['title'] as String? ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(17, look.text, bold: true))),
-            _InfoButton(open: _info, onTap: () => setState(() => _info = !_info)),
-            const Spacer(),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onClose,
-              child: SizedBox(
-                width: 40,
-                height: 36,
-                child: Center(
-                  child: Container(
-                    width: 30,
-                    height: 28,
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(5), border: Border.all(color: look.gray(0x58))),
-                    child: Icon(Icons.close_rounded, size: 17, color: look.textDim),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // (the row as tall as its buttons; the title's line in the middle)
+          SizedBox(
+            height: 36,
+            child: Row(
+              children: [
+                KindDot(col),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(c['title'] as String? ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(17, look.text, bold: true)),
+                      ),
+                      _InfoButton(open: _info, onTap: () => setState(() => _info = !_info)),
+                    ],
                   ),
                 ),
-              ),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: widget.onClose,
+                  child: SizedBox(
+                    width: 40,
+                    height: 36,
+                    // (flush with the card's right margin, the room for a finger to its left)
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Container(
+                        width: 30,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: look.gray(0x58)),
+                        ),
+                        child: Icon(Icons.close_rounded, size: 17, color: look.textDim),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ]),
-        ),
-        if (_info) ...[const SizedBox(height: 8), _InfoText(c['info'] as String? ?? '')],
-        const SizedBox(height: 10),
-        Text(c['message'] as String? ?? '', style: Look.font(15, ours ? look.textDim : look.text).copyWith(height: 1.3)),
-        if (c['none'] != null) ...[const SizedBox(height: 10), Text(c['none'] as String, style: Look.font(14.5, look.textDim))],
-        if (fixes.isNotEmpty) ...[
+          ),
+          if (_info) ...[const SizedBox(height: 8), _InfoText(c['info'] as String? ?? '')],
+          const SizedBox(height: 10),
+          Text(c['message'] as String? ?? '', style: Look.font(15, ours ? look.textDim : look.text).copyWith(height: 1.3)),
+          if (c['none'] != null) ...[const SizedBox(height: 10), Text(c['none'] as String, style: Look.font(14.5, look.textDim))],
+          if (fixes.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [for (final f in fixes) _Pill(f['label'] as String, col, () => widget.onAct(f['action'] as String))]),
+          ],
           const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 8, children: [for (final f in fixes) _Pill(f['label'] as String, col, () => widget.onAct(f['action'] as String))]),
+          Wrap(
+            spacing: 16,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [_Outline('Ignore', () => widget.onAct(c['ignore'] as String)), for (final l in links) _Link(l['label'] as String, () => widget.onAct(l['action'] as String))],
+          ),
         ],
-        const SizedBox(height: 12),
-        Wrap(spacing: 16, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          _Outline('Ignore', () => widget.onAct(c['ignore'] as String)),
-          for (final l in links) _Link(l['label'] as String, () => widget.onAct(l['action'] as String)),
-        ]),
-      ]),
+      ),
     );
     return IgnorePointer(
       ignoring: !seen,
@@ -246,7 +288,10 @@ class _GrammarCardState extends State<GrammarCard> {
           delegate: _CardPlace(lines, anchor, b, w, _tip),
           children: [
             LayoutId(id: #card, child: body),
-            LayoutId(id: #tip, child: CustomPaint(painter: _TipPainter(_tip, look.panel))),
+            LayoutId(
+              id: #tip,
+              child: CustomPaint(painter: _TipPainter(_tip, look.panel)),
+            ),
           ],
         ),
       ),
@@ -288,7 +333,9 @@ class _TipPainter extends CustomPainter {
   final Color fill;
   @override
   void paint(Canvas c, Size s) {
-    final p = tip.below ? (Path()..addPolygon([Offset(0, s.height), Offset(s.width, s.height), Offset(s.width / 2, 0)], true)) : (Path()..addPolygon([Offset.zero, Offset(s.width, 0), Offset(s.width / 2, s.height)], true));
+    final p = tip.below
+        ? (Path()..addPolygon([Offset(0, s.height), Offset(s.width, s.height), Offset(s.width / 2, 0)], true))
+        : (Path()..addPolygon([Offset.zero, Offset(s.width, 0), Offset(s.width / 2, s.height)], true));
     c.drawPath(p, Paint()..color = fill);
   }
 
@@ -304,7 +351,16 @@ void paintGrammarMarks(Canvas canvas, Map<String, dynamic> gm, Offset Function(i
   final writing = gm['writing'] == true;
   List<double> l(dynamic v) => [for (final n in v as List) (n as num).toDouble()];
   Rect rect(List<double> v) => Rect.fromPoints(at(v[0].toInt(), v[1], v[2]), at(v[0].toInt(), v[3], v[4]));
-  // Readability's: sentences first, the words in them over them
+  // Readability's: sentences, and the words in them in their own colour in place of the
+  // sentence's (the desktop paints them over it, under the text)
+  final words = Path();
+  for (final m in marks) {
+    if (m['ours'] != true || m['sentence'] == true) continue;
+    for (final r in (m['rects'] as List)) {
+      final v = l(r);
+      if (v[0].toInt() < pages) words.addRRect(RRect.fromRectAndRadius(rect(v), const Radius.circular(1.5)));
+    }
+  }
   for (final pass in [true, false]) {
     for (final m in marks) {
       if (m['ours'] != true || (m['sentence'] == true) != pass) continue;
@@ -314,7 +370,8 @@ void paintGrammarMarks(Canvas canvas, Map<String, dynamic> gm, Offset Function(i
       for (final r in (m['rects'] as List)) {
         final v = l(r);
         if (v[0].toInt() >= pages) continue;
-        canvas.drawRRect(RRect.fromRectAndRadius(rect(v), const Radius.circular(1.5)), paint);
+        final box = RRect.fromRectAndRadius(rect(v), const Radius.circular(1.5));
+        canvas.drawPath(pass ? Path.combine(PathOperation.difference, Path()..addRRect(box), words) : (Path()..addRRect(box)), paint);
       }
     }
   }
@@ -328,9 +385,12 @@ void paintGrammarMarks(Canvas canvas, Map<String, dynamic> gm, Offset Function(i
       final box = rect(v);
       // (on the Readability side, spelling and grammar problems are tinted green: "writing issues")
       if (writing) {
-        canvas.drawRRect(RRect.fromRectAndRadius(box, const Radius.circular(1.5)), Paint()
-          ..color = _c(m['fill'])
-          ..blendMode = BlendMode.multiply);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(box, const Radius.circular(1.5)),
+          Paint()
+            ..color = _c(m['fill'])
+            ..blendMode = BlendMode.multiply,
+        );
       }
       final y = at(v[0].toInt(), 0, v[4] - 1.5).dy;
       canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTRB(box.left, box.top, math.max(box.right, box.left + 3), y + 1), const Radius.circular(2)), Paint()..color = col.withValues(alpha: 0.13));
@@ -347,14 +407,17 @@ void paintGrammarMarks(Canvas canvas, Map<String, dynamic> gm, Offset Function(i
 int? grammarMarkAt(Map<String, dynamic>? gm, Offset local, Offset Function(int page, double x, double y) at, int pages, {double slop = 4}) {
   if (gm == null) return null;
   final marks = [for (final m in (gm['marks'] as List? ?? [])) m as Map];
-  for (final sentence in [false, true]) {
-    for (final m in marks) {
-      if ((m['sentence'] == true) != sentence) continue;
-      for (final r in (m['rects'] as List)) {
-        final v = [for (final n in r as List) (n as num).toDouble()];
-        if (v[0].toInt() >= pages) continue;
-        final box = Rect.fromPoints(at(v[0].toInt(), v[1], v[2]), at(v[0].toInt(), v[3], v[4]));
-        if (box.inflate(slop).contains(local)) return m['i'] as int;
+  // (right on a mark first, then within the reach: lines sit close at a small zoom)
+  for (final reach in [0.0, slop]) {
+    for (final sentence in [false, true]) {
+      for (final m in marks) {
+        if ((m['sentence'] == true) != sentence) continue;
+        for (final r in (m['rects'] as List)) {
+          final v = [for (final n in r as List) (n as num).toDouble()];
+          if (v[0].toInt() >= pages) continue;
+          final box = Rect.fromPoints(at(v[0].toInt(), v[1], v[2]), at(v[0].toInt(), v[3], v[4]));
+          if (box.inflate(reach).contains(local)) return m['i'] as int;
+        }
       }
     }
   }
@@ -370,13 +433,13 @@ class _Count extends StatelessWidget {
   final Color color;
   @override
   Widget build(BuildContext context) => Container(
-        constraints: const BoxConstraints(minWidth: 28),
-        height: 24,
-        padding: const EdgeInsets.symmetric(horizontal: 7),
-        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6)),
-        alignment: Alignment.center,
-        child: Text('$n', style: Look.font(14, Colors.white, bold: true)),
-      );
+    constraints: const BoxConstraints(minWidth: 28),
+    height: 24,
+    padding: const EdgeInsets.symmetric(horizontal: 7),
+    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6)),
+    alignment: Alignment.center,
+    child: Text('$n', style: Look.font(14, Colors.white, bold: true)),
+  );
 }
 
 /// An eye: open (shown) or shut (hidden) (spelling.rs eye).
@@ -475,13 +538,16 @@ class _ProblemsPaneState extends State<ProblemsPane> {
     final look = LookScope.of(context);
     final tab = _p['tab'] as int? ?? 0;
     final report = _p['report'] as Map<String, dynamic>?;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      DSegmented(labels: widget.tabs, cur: 1, radius: 16, onPick: (i) => widget.ins.set('insp.tab', i)),
-      const SizedBox(height: 6),
-      DSegmented(labels: const ['Grammar', 'Readability'], cur: tab, onPick: (i) => _do({'do': 'tab', 'tab': i})),
-      const SizedBox(height: 6),
-      Expanded(child: tab == 1 && report != null ? _readability(look, report) : _grammar(look)),
-    ]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DSegmented(labels: widget.tabs, cur: 1, radius: 16, onPick: (i) => widget.ins.set('insp.tab', i)),
+        const SizedBox(height: 6),
+        DSegmented(labels: const ['Grammar', 'Readability'], cur: tab, onPick: (i) => _do({'do': 'tab', 'tab': i})),
+        const SizedBox(height: 6),
+        Expanded(child: tab == 1 && report != null ? _readability(look, report) : _grammar(look)),
+      ],
+    );
   }
 
   // ---- the Grammar side
@@ -493,38 +559,46 @@ class _ProblemsPaneState extends State<ProblemsPane> {
     final n = _p['count'] as int? ?? 0;
     final pending = (_p['pending'] as int? ?? 0) > 0;
     final head = <Widget>[
-      Row(children: [
-        Text('Problems', style: Look.font(19, look.text, bold: true)),
-        const SizedBox(width: 8),
-        Container(
-          height: 22,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(color: n == 0 ? look.gray(0x8e) : const Color(0xFFC45A0C), borderRadius: BorderRadius.circular(11)),
-          alignment: Alignment.center,
-          child: Text('$n', style: Look.font(14, Colors.white, bold: true)),
-        ),
-        if (pending) ...[const SizedBox(width: 10), SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: look.textDim))],
-      ]),
+      Row(
+        children: [
+          Text('Problems', style: Look.font(19, look.text, bold: true)),
+          const SizedBox(width: 8),
+          Container(
+            height: 22,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(color: n == 0 ? look.gray(0x8e) : const Color(0xFFC45A0C), borderRadius: BorderRadius.circular(11)),
+            alignment: Alignment.center,
+            child: Text('$n', style: Look.font(14, Colors.white, bold: true)),
+          ),
+          if (pending) ...[const SizedBox(width: 10), SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: look.textDim))],
+        ],
+      ),
       const SizedBox(height: 8),
       // the kinds found, two to a row
       for (var i = 0; i < kinds.length; i += 2)
         Padding(
           padding: const EdgeInsets.only(bottom: 4),
-          child: Row(children: [
-            for (var j = i; j < i + 2; j++) ...[
-              if (j > i) const SizedBox(width: 12),
-              Expanded(
-                child: j < kinds.length
-                    ? Row(children: [
-                        KindDot(_c(kinds[j]['color'])),
-                        const SizedBox(width: 5),
-                        Expanded(child: Text(kinds[j]['name'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(14.5, look.textDim))),
-                        Text('${kinds[j]['n']}', style: Look.font(14.5, look.textDim)),
-                      ])
-                    : const SizedBox(),
-              ),
+          child: Row(
+            children: [
+              for (var j = i; j < i + 2; j++) ...[
+                if (j > i) const SizedBox(width: 12),
+                Expanded(
+                  child: j < kinds.length
+                      ? Row(
+                          children: [
+                            KindDot(_c(kinds[j]['color'])),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(kinds[j]['name'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(14.5, look.textDim)),
+                            ),
+                            Text('${kinds[j]['n']}', style: Look.font(14.5, look.textDim)),
+                          ],
+                        )
+                      : const SizedBox(),
+                ),
+              ],
             ],
-          ]),
+          ),
         ),
       if (_p['noDicts'] == true) _note(look, 'No spelling dictionaries are installed: Harper checks English spelling.'),
       if (_p['grammar'] == false) _note(look, 'Grammar is off (Settings > Grammar > Check grammar while typing).'),
@@ -534,31 +608,40 @@ class _ProblemsPaneState extends State<ProblemsPane> {
     ];
     // (keep the open card in view when it changes)
     if (cur != _shownCur && list.isNotEmpty) {
+      // (not when the pane opens: its count and kinds stay in view)
+      final first = _shownCur < 0;
       _shownCur = cur;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final ctx = _curKey.currentContext;
-        if (ctx != null) Scrollable.ensureVisible(ctx, alignment: 0.3, duration: const Duration(milliseconds: 200));
-      });
+      if (!first) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final ctx = _curKey.currentContext;
+          if (ctx != null) Scrollable.ensureVisible(ctx, alignment: 0.05, duration: const Duration(milliseconds: 200));
+        });
+      }
     }
-    return CustomScrollView(slivers: [
-      SliverList(delegate: SliverChildListDelegate(head)),
-      if (list.isEmpty)
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 20),
-            child: Center(child: Text(pending ? 'Checking the document…' : 'No problems found.', style: Look.font(15, look.textDim))),
+    return CustomScrollView(
+      slivers: [
+        SliverList(delegate: SliverChildListDelegate(head)),
+        if (list.isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 20),
+              child: Center(child: Text(pending ? 'Checking the document…' : 'No problems found.', style: Look.font(15, look.textDim))),
+            ),
+          ),
+        SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (ctx, i) => Padding(padding: const EdgeInsets.only(bottom: 8), child: _problem(look, list[i], i, i == cur)),
+            childCount: list.length,
           ),
         ),
-      SliverList(
-        delegate: SliverChildBuilderDelegate(
-          (ctx, i) => Padding(padding: const EdgeInsets.only(bottom: 8), child: _problem(look, list[i], i, i == cur)),
-          childCount: list.length,
-        ),
-      ),
-    ]);
+      ],
+    );
   }
 
-  Widget _note(Look look, String t) => Padding(padding: const EdgeInsets.only(top: 4), child: Text(t, style: Look.font(13, look.textDim).copyWith(height: 1.25)));
+  Widget _note(Look look, String t) => Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Text(t, style: Look.font(13, look.textDim).copyWith(height: 1.25)),
+  );
 
   Widget _problem(Look look, Map f, int i, bool open) {
     final col = _c(f['color']);
@@ -569,56 +652,100 @@ class _ProblemsPaneState extends State<ProblemsPane> {
     final word = (f['word'] as String? ?? '').replaceAll('\n', ' ');
     return Container(
       key: open ? _curKey : null,
-      decoration: BoxDecoration(color: look.light ? Colors.white : look.gray(0x2c), borderRadius: BorderRadius.circular(10), border: Border.all(color: border)),
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: open ? null : () => _do({'do': 'pick', 'i': i}),
-          child: SizedBox(
-            height: 40,
-            child: Row(children: [
-              KindDot(col),
-              const SizedBox(width: 6),
-              Flexible(child: Text(f['name'] as String? ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(15.5, look.text, bold: true))),
-              if (!open) ...[const SizedBox(width: 6), Expanded(child: Text(word, maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(15.5, look.textDim)))] else const Spacer(),
-              const SizedBox(width: 6),
-              CustomPaint(size: const Size(14, 14), painter: TouchChevron(look.textDim, down: !open)),
-            ]),
+      decoration: BoxDecoration(
+        color: look.light ? Colors.white : look.gray(0x2c),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: open ? null : () => _do({'do': 'pick', 'i': i}),
+            child: SizedBox(
+              height: 40,
+              child: Row(
+                children: [
+                  KindDot(col),
+                  const SizedBox(width: 6),
+                  if (open)
+                    Expanded(
+                      child: Text(f['name'] as String? ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(15.5, look.text, bold: true)),
+                    )
+                  else ...[
+                    Flexible(
+                      child: Text(f['name'] as String? ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(15.5, look.text, bold: true)),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(word, maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(15.5, look.textDim)),
+                    ),
+                  ],
+                  const SizedBox(width: 6),
+                  CustomPaint(
+                    size: const Size(14, 14),
+                    painter: TouchChevron(look.textDim, down: open),
+                  ),
+                ],
+              ),
+            ),
           ),
-        ),
-        if (open) ...[
-          Text(f['message'] as String? ?? '', style: Look.font(15, look.text).copyWith(height: 1.3)),
-          const SizedBox(height: 8),
-          // the words around it
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: look.field, borderRadius: BorderRadius.circular(8), border: Border.all(color: border.withValues(alpha: 0.6))),
-            child: Text.rich(TextSpan(children: [
-              TextSpan(text: f['before'] as String? ?? '', style: Look.font(14.5, look.textDim)),
-              TextSpan(text: word.isEmpty ? '‸' : word, style: Look.font(14.5, col, bold: true).copyWith(backgroundColor: col.withValues(alpha: 0.14))),
-              TextSpan(text: f['after'] as String? ?? '', style: Look.font(14.5, look.textDim)),
-            ]), style: const TextStyle(height: 1.35)),
-          ),
-          const SizedBox(height: 8),
-          // fixes, then Ignore
-          Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            for (final (j, g) in labels.take(6).indexed) _Pill(g, col, () => _do({'do': 'change', 'j': j})),
-            if (labels.isEmpty && !ours) Text(f['spelling'] == true ? 'No guesses found' : 'No suggestions', style: Look.font(14.5, look.textDim)),
-            _Outline('Ignore', () => _do({'do': 'ignore'})),
-          ]),
-          Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            if (ours)
-              _Link('Hide These Highlights', () => _do({'do': 'rule'}), size: 14)
-            else if (f['spelling'] != true) ...[
-              _Link('Ignore Rule', () => _do({'do': 'rule'}), size: 14),
-              Text(f['title'] as String? ?? '', style: Look.font(13.5, look.textDim)),
-            ] else
-              _Link('Add to Dictionary', () => _do({'do': 'learn'}), size: 14),
-          ]),
-          const SizedBox(height: 4),
+          if (open) ...[
+            Text(f['message'] as String? ?? '', style: Look.font(15, look.text).copyWith(height: 1.3)),
+            const SizedBox(height: 8),
+            // the words around it
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: look.field,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: border.withValues(alpha: 0.6)),
+              ),
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: f['before'] as String? ?? '', style: Look.font(14.5, look.textDim)),
+                    TextSpan(
+                      text: word.isEmpty ? '‸' : word,
+                      style: Look.font(14.5, col, bold: true).copyWith(backgroundColor: col.withValues(alpha: 0.14)),
+                    ),
+                    TextSpan(text: f['after'] as String? ?? '', style: Look.font(14.5, look.textDim)),
+                  ],
+                ),
+                style: const TextStyle(height: 1.35),
+              ),
+            ),
+            const SizedBox(height: 8),
+            // fixes, then Ignore
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final (j, g) in labels.take(6).indexed) _Pill(g, col, () => _do({'do': 'change', 'j': j})),
+                if (labels.isEmpty && !ours) Text(f['spelling'] == true ? 'No guesses found' : 'No suggestions', style: Look.font(14.5, look.textDim)),
+                _Outline('Ignore', () => _do({'do': 'ignore'})),
+              ],
+            ),
+            Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (ours)
+                  _Link('Hide These Highlights', () => _do({'do': 'rule'}), size: 14)
+                else if (f['spelling'] != true) ...[
+                  _Link('Ignore Rule', () => _do({'do': 'rule'}), size: 14),
+                  Text(f['title'] as String? ?? '', style: Look.font(13.5, look.textDim)),
+                ] else
+                  _Link('Add to Dictionary', () => _do({'do': 'learn'}), size: 14),
+              ],
+            ),
+            const SizedBox(height: 6),
+          ],
         ],
-      ]),
+      ),
     );
   }
 
@@ -628,75 +755,105 @@ class _ProblemsPaneState extends State<ProblemsPane> {
     final body = Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(color: c.withValues(alpha: look.light ? 0.13 : 0.22), borderRadius: BorderRadius.circular(10), border: Border.all(color: c.withValues(alpha: 0.55))),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: look.light ? 0.13 : 0.22),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.withValues(alpha: 0.55)),
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: kids),
     );
     return onTap == null ? body : GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: body);
   }
 
   /// A count, its line (wrapping), and an eye when it has one.
-  Widget _line(Look look, int n, Color c, String text, {bool? shown, String? kind, double size = 15}) => Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-        _Count(n, shown == false ? c.withValues(alpha: 0.5) : c),
-        const SizedBox(width: 8),
-        Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(text, style: Look.font(size, look.text).copyWith(height: 1.25)))),
-        if (shown != null && kind != null) _Eye(shown, () => _do({'do': 'toggle', 'kind': kind, 'show': !shown})),
-      ]);
+  Widget _line(Look look, int n, Color c, String text, {bool? shown, String? kind, double size = 15}) => Row(
+    crossAxisAlignment: CrossAxisAlignment.center,
+    children: [
+      _Count(n, shown == false ? c.withValues(alpha: 0.5) : c),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Text(text, style: Look.font(size, look.text).copyWith(height: 1.25)),
+        ),
+      ),
+      if (shown != null && kind != null) _Eye(shown, () => _do({'do': 'toggle', 'kind': kind, 'show': !shown})),
+    ],
+  );
 
   Widget _readability(Look look, Map<String, dynamic> r) {
-    final sep = Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Container(height: 1, color: look.separator));
+    final sep = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Container(height: 1, color: look.separator),
+    );
     final wk = r['weakeners'] as Map<String, dynamic>;
     final simpler = r['simpler'] as Map<String, dynamic>;
     final hidden = wk['hidden'] as int? ?? 0;
     Widget disclosure(String title, bool open, VoidCallback onTap) => GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: SizedBox(
-            height: 40,
-            child: Row(children: [
-              CustomPaint(size: const Size(14, 14), painter: TouchChevron(look.textDim, down: open)),
-              const SizedBox(width: 8),
-              Text(title, style: Look.font(15, look.text, bold: true)),
-            ]),
-          ),
-        );
-    return SingleChildScrollView(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Text('Readability', style: Look.font(19, look.text, bold: true)),
-          _InfoButton(open: _info, onTap: () => setState(() => _info = !_info)),
-        ]),
-        if (_info) ...[_InfoText(r['info'] as String? ?? ''), const SizedBox(height: 6)],
-        Text(r['gradeText'] as String? ?? '', style: Look.font(25, _c(r['gradeColor']))),
-        const SizedBox(height: 4),
-        Text(r['verdictLine'] as String? ?? '', style: Look.font(15, look.textDim)),
-        sep,
-        Text('Words: ${r['words']}', style: Look.font(15, look.text)),
-        disclosure('More stats', _stats, () => setState(() => _stats = !_stats)),
-        if (_stats)
-          for (final s in (r['stats'] as List))
-            Padding(
-              padding: const EdgeInsets.only(left: 22, bottom: 4),
-              child: Row(children: [SizedBox(width: 120, child: Text(s[0] as String, style: Look.font(14.5, look.textDim))), Text(s[1] as String, style: Look.font(14.5, look.text))]),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: SizedBox(
+        height: 40,
+        child: Row(
+          children: [
+            CustomPaint(
+              size: const Size(14, 14),
+              painter: TouchChevron(look.textDim, down: open),
             ),
-        sep,
-        // sentences
-        for (final s in (r['sentences'] as List))
-          _card(look, _c(s['color']), [_line(look, s['n'] as int, _c(s['color']), s['line'] as String, shown: s['shown'] as bool, kind: s['kind'] as String)]),
-        // writing issues (Harper and the spell checker): a tap goes to the Grammar side
-        _card(look, _c(r['writingColor']), [_line(look, r['writing'] as int, _c(r['writingColor']), r['writingLine'] as String)], onTap: () => _do({'do': 'writing'})),
-        // weakeners: a total, and a line each
-        _card(look, _c(wk['color']), [
-          _line(look, wk['total'] as int, _c(wk['color']), wk['line'] as String),
-          disclosure(hidden > 0 ? 'Details ($hidden hidden)' : 'Details', _details, () => setState(() => _details = !_details)),
-          if (_details)
-            for (final k in (wk['lines'] as List)) _line(look, k['n'] as int, _c(k['color']), k['line'] as String, shown: k['shown'] as bool, kind: k['kind'] as String, size: 14.5),
-        ]),
-        // plainer words
-        _card(look, _c(simpler['color']), [_line(look, simpler['n'] as int, _c(simpler['color']), simpler['line'] as String, shown: simpler['shown'] as bool, kind: 'Simpler')]),
-        sep,
-        Text('Tap a highlight in the text to see what to change.', style: Look.font(14, look.textDim).copyWith(height: 1.25)),
-        const SizedBox(height: 16),
-      ]),
+            const SizedBox(width: 8),
+            Text(title, style: Look.font(15, look.text, bold: true)),
+          ],
+        ),
+      ),
+    );
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text('Readability', style: Look.font(19, look.text, bold: true)),
+              _InfoButton(open: _info, onTap: () => setState(() => _info = !_info)),
+            ],
+          ),
+          if (_info) ...[_InfoText(r['info'] as String? ?? ''), const SizedBox(height: 6)],
+          Text(r['gradeText'] as String? ?? '', style: Look.font(25, _c(r['gradeColor']))),
+          const SizedBox(height: 4),
+          Text(r['verdictLine'] as String? ?? '', style: Look.font(15, look.textDim)),
+          sep,
+          Text('Words: ${r['words']}', style: Look.font(15, look.text)),
+          disclosure('More stats', _stats, () => setState(() => _stats = !_stats)),
+          if (_stats)
+            for (final s in (r['stats'] as List))
+              Padding(
+                padding: const EdgeInsets.only(left: 22, bottom: 4),
+                child: Row(
+                  children: [
+                    SizedBox(width: 120, child: Text(s[0] as String, style: Look.font(14.5, look.textDim))),
+                    Text(s[1] as String, style: Look.font(14.5, look.text)),
+                  ],
+                ),
+              ),
+          sep,
+          // sentences
+          for (final s in (r['sentences'] as List))
+            _card(look, _c(s['color']), [_line(look, s['n'] as int, _c(s['color']), s['line'] as String, shown: s['shown'] as bool, kind: s['kind'] as String)]),
+          // writing issues (Harper and the spell checker): a tap goes to the Grammar side
+          _card(look, _c(r['writingColor']), [_line(look, r['writing'] as int, _c(r['writingColor']), r['writingLine'] as String)], onTap: () => _do({'do': 'writing'})),
+          // weakeners: a total, and a line each
+          _card(look, _c(wk['color']), [
+            _line(look, wk['total'] as int, _c(wk['color']), wk['line'] as String),
+            disclosure(hidden > 0 ? 'Details ($hidden hidden)' : 'Details', _details, () => setState(() => _details = !_details)),
+            if (_details)
+              for (final k in (wk['lines'] as List)) _line(look, k['n'] as int, _c(k['color']), k['line'] as String, shown: k['shown'] as bool, kind: k['kind'] as String, size: 14.5),
+          ]),
+          // plainer words
+          _card(look, _c(simpler['color']), [_line(look, simpler['n'] as int, _c(simpler['color']), simpler['line'] as String, shown: simpler['shown'] as bool, kind: 'Simpler')]),
+          sep,
+          Text('Tap a highlight in the text to see what to change.', style: Look.font(14, look.textDim).copyWith(height: 1.25)),
+          const SizedBox(height: 16),
+        ],
+      ),
     );
   }
 }
@@ -760,56 +917,94 @@ class _GrammarSettingsState extends State<GrammarSettings> {
       DCheckbox(on: _s['grammar'] == true, label: 'Check grammar while typing', onChanged: (v) => _set({'grammar': v})),
       const DNote('Grammar and style by Harper. It runs on this device: nothing you write leaves it.'),
       const DSeparator(),
-      Row(children: [
-        Expanded(child: Text('English', maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(16, look.text))),
-        DCombo<int>(
-          width: 190,
-          text: dialects.isEmpty ? '' : dialects[dialect],
-          items: () => [for (final (i, d) in dialects.indexed) DChoice(d, i, on: i == dialect)],
-          onPick: (i) => _set({'dialect': i}),
-        ),
-      ]),
+      Row(
+        children: [
+          Expanded(
+            child: Text('English', maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(16, look.text)),
+          ),
+          DCombo<int>(
+            width: 190,
+            text: dialects.isEmpty ? '' : dialects[dialect],
+            items: () => [for (final (i, d) in dialects.indexed) DChoice(d, i, on: i == dialect)],
+            onPick: (i) => _set({'dialect': i}),
+          ),
+        ],
+      ),
       const DSectionTitle('Rules'),
       if (_s['loading'] == true)
-        Row(children: [SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: look.textDim)), const SizedBox(width: 10), Text('Loading Harper’s rules…', style: Look.font(16, look.text))])
+        Row(
+          children: [
+            SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: look.textDim)),
+            const SizedBox(width: 10),
+            Text('Loading Harper’s rules…', style: Look.font(16, look.text)),
+          ],
+        )
       else ...[
-        Row(children: [
-          Expanded(child: Text('${_s['count']} of ${_s['total']} on', style: Look.font(16, look.textDim))),
-          DButton(onTap: _s['customized'] == true ? () => _set({'restore': true}) : null, child: const Text('Restore Defaults')),
-        ]),
+        Row(
+          children: [
+            Expanded(child: Text('${_s['count']} of ${_s['total']} on', style: Look.font(16, look.textDim))),
+            DButton(onTap: _s['customized'] == true ? () => _set({'restore': true}) : null, child: const Text('Restore Defaults')),
+          ],
+        ),
         DTextField(controller: _find, hint: 'Find a rule', onChanged: (_) => setState(() {})),
       ],
     ];
     for (final (gi, g) in groups.indexed) {
       final rules = [for (final r in (g['rules'] as List)) r as Map];
-      final shown = needle.isEmpty ? rules : [for (final r in rules) if ((r['label'] as String).toLowerCase().contains(needle) || (r['desc'] as String).toLowerCase().contains(needle)) r];
+      final shown = needle.isEmpty
+          ? rules
+          : [
+              for (final r in rules)
+                if ((r['label'] as String).toLowerCase().contains(needle) || (r['desc'] as String).toLowerCase().contains(needle)) r,
+            ];
       if (shown.isEmpty) continue;
       final open = _open.contains(gi) || needle.isNotEmpty;
       kids.add(const DSeparator());
       kids.add(DDisclosure(title: '${g['label']}  (${g['on']}/${rules.length})', open: open, onToggle: () => setState(() => _open.contains(gi) ? _open.remove(gi) : _open.add(gi))));
       if (!open) continue;
-      if ((g['desc'] as String? ?? '').isNotEmpty) kids.add(Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(g['desc'] as String, style: Look.font(13.5, look.textDim).copyWith(height: 1.25))));
-      kids.add(Wrap(spacing: 8, runSpacing: 6, children: [
-        DButton(onTap: () => _set({'group': gi, 'on': true}), child: const Text('Turn All On')),
-        DButton(onTap: () => _set({'group': gi, 'on': false}), child: const Text('Turn All Off')),
-      ]));
+      if ((g['desc'] as String? ?? '').isNotEmpty) {
+        kids.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(g['desc'] as String, style: Look.font(13.5, look.textDim).copyWith(height: 1.25)),
+          ),
+        );
+      }
+      kids.add(
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            DButton(onTap: () => _set({'group': gi, 'on': true}), child: const Text('Turn All On')),
+            DButton(onTap: () => _set({'group': gi, 'on': false}), child: const Text('Turn All Off')),
+          ],
+        ),
+      );
       for (final r in shown) {
         kids.add(_RuleRow(r: r, onChanged: (v) => _set({'rule': r['name'], 'on': v})));
       }
     }
     kids.addAll([
       const DSectionTitle('Dictionary'),
-      Row(children: [
-        Expanded(child: DTextField(controller: _word, hint: 'Add a word', onChanged: (_) => setState(() {}), onSubmitted: _addWord)),
-        const SizedBox(width: 8),
-        DButton(onTap: _word.text.trim().isEmpty ? null : _addWord, child: const Text('Add')),
-      ]),
+      Row(
+        children: [
+          Expanded(
+            child: DTextField(controller: _word, hint: 'Add a word', onChanged: (_) => setState(() {}), onSubmitted: _addWord),
+          ),
+          const SizedBox(width: 8),
+          DButton(onTap: _word.text.trim().isEmpty ? null : _addWord, child: const Text('Add')),
+        ],
+      ),
       if (words.isEmpty) Text('No words yet.', style: Look.font(16, look.textDim)),
       for (final w in words)
-        Row(children: [
-          Expanded(child: Text(w, maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(16, look.text))),
-          DButton(onTap: () => _set({'forget': w}), child: const Text('Remove')),
-        ]),
+        Row(
+          children: [
+            Expanded(
+              child: Text(w, maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(16, look.text)),
+            ),
+            DButton(onTap: () => _set({'forget': w}), child: const Text('Remove')),
+          ],
+        ),
       const DNote('Words Learn Spelling and Add to Dictionary keep (Letters only).'),
     ]);
     return EguiColumn(children: kids);
@@ -839,16 +1034,27 @@ class _RuleRow extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: locked ? null : () => onChanged(!on),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(r['label'] as String? ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: Look.font(16, look.text).copyWith(height: 1.2)),
-              if (desc.isNotEmpty) ...[const SizedBox(height: 2), Text(desc, maxLines: 3, overflow: TextOverflow.ellipsis, style: Look.font(13, look.textDim).copyWith(height: 1.25))],
-            ]),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(r['label'] as String? ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: Look.font(16, look.text).copyWith(height: 1.2)),
+                    if (desc.isNotEmpty) ...[const SizedBox(height: 2), Text(desc, maxLines: 3, overflow: TextOverflow.ellipsis, style: Look.font(13, look.textDim).copyWith(height: 1.25))],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              IgnorePointer(
+                child: DToggle(on: on, onChanged: (_) {}),
+              ),
+            ],
           ),
-          const SizedBox(width: 10),
-          IgnorePointer(child: DToggle(on: on, onChanged: (_) {})),
-        ]),
+        ),
       ),
     );
   }
