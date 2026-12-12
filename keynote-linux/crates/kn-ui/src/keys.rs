@@ -139,6 +139,11 @@ pub fn consume(i: &mut egui::InputState, c: Chord) -> bool {
     let at = i.events.iter().position(|e| matches!(e, Event::Key { key, pressed: true, modifiers, .. } if *key == c.key && Chord::from_event(*modifiers, *key) == c));
     if let Some(at) = at {
         i.events.remove(at);
+        // the character the same press typed (Alt+/ still sends "/"): a shortcut types nothing
+        let next_key = i.events[at..].iter().position(|e| matches!(e, Event::Key { pressed: true, .. })).map_or(i.events.len(), |n| at + n);
+        if let Some(t) = i.events[at..next_key].iter().position(|e| matches!(e, Event::Text(_))) {
+            i.events.remove(at + t);
+        }
     }
     at.is_some()
 }
@@ -447,6 +452,23 @@ pub fn recording(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<u64>(recording_id())).is_some_and(|f| f + 1 >= now)
 }
 
+/// Removes the text a press of one of `customs` typed (the Text event after its key event).
+fn drop_shortcut_text(events: &mut Vec<Event>, customs: &[(String, Chord)]) {
+    let mut k = 0;
+    while k < events.len() {
+        if let Event::Key { key, pressed: true, modifiers, .. } = &events[k] {
+            let c = Chord::from_event(*modifiers, *key);
+            if customs.iter().any(|(_, x)| *x == c) {
+                let next_key = events[k + 1..].iter().position(|e| matches!(e, Event::Key { pressed: true, .. })).map_or(events.len(), |n| k + 1 + n);
+                if let Some(t) = events[k + 1..next_key].iter().position(|e| matches!(e, Event::Text(_))) {
+                    events.remove(k + 1 + t);
+                }
+            }
+        }
+        k += 1;
+    }
+}
+
 /// Ctrl, Shift, Alt, Super and the lock keys on their own (egui reports them as keys): never a
 /// shortcut by themselves.
 fn is_modifier(key: Key) -> bool {
@@ -468,6 +490,12 @@ fn press_id() -> egui::Id {
 /// ran Ctrl+B, Ctrl+Shift+K… as commands, so only a bare key ever reached the field).
 pub fn begin_frame(ctx: &egui::Context) {
     if !recording(ctx) {
+        // a custom shortcut's press (Alt+/) also typed its character, and some apps read typing
+        // before their shortcuts: drop the character now, keep the press for the shortcut
+        let customs = active_customs();
+        if !customs.is_empty() {
+            ctx.input_mut(|i| drop_shortcut_text(&mut i.events, &customs));
+        }
         return;
     }
     if let Some(p) = take_press_from(ctx) {
@@ -831,6 +859,42 @@ mod tests {
         frame(vec![ev(Key::L, ctrl | Modifiers::SHIFT)], &mut b);
         frame(vec![], &mut b);
         assert_eq!(b.chord("Show Rulers", None), Some(c("Ctrl+Shift+L")));
+    }
+
+    /// At the frame's start, a custom shortcut's typed character goes; other typing stays.
+    #[test]
+    fn frame_start_drops_custom_shortcut_text() {
+        let alt = Modifiers::ALT;
+        let mut events = vec![
+            Event::Key { key: Key::Slash, physical_key: None, pressed: true, repeat: false, modifiers: alt },
+            Event::Text("/".into()),
+            Event::Key { key: Key::Slash, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE },
+            Event::Text("/".into()),
+        ];
+        drop_shortcut_text(&mut events, &[("Insert Date & Time".into(), c("Alt+/"))]);
+        let texts = events.iter().filter(|e| matches!(e, Event::Text(_))).count();
+        assert_eq!(texts, 1, "the plain / typed after it stays");
+        assert_eq!(events.len(), 3, "both key presses stay for the shortcut handlers");
+    }
+
+    /// A shortcut with Alt (Alt+/ for the date) takes the "/" its press typed too.
+    #[test]
+    fn consume_takes_the_typed_character() {
+        let ctx = egui::Context::default();
+        let alt = Modifiers::ALT;
+        let events = vec![
+            Event::Key { key: Key::Slash, physical_key: None, pressed: true, repeat: false, modifiers: alt },
+            Event::Text("/".into()),
+            Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE },
+            Event::Text("a".into()),
+        ];
+        let mut out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+            assert!(ui.ctx().input_mut(|i| consume(i, c("Alt+/"))));
+            let texts: Vec<String> = ui.ctx().input(|i| i.events.iter().filter_map(|e| if let Event::Text(t) = e { Some(t.clone()) } else { None }).collect());
+            // the "a" typed after it stays
+            assert_eq!(texts, vec!["a".to_string()]);
+        });
+        out.textures_delta.clear();
     }
 
     #[test]

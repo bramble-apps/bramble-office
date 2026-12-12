@@ -1844,6 +1844,11 @@ fn parse_script(s: &str) -> std::collections::VecDeque<Vec<egui::Event>> {
             }
             ("key", _) => {
                 let mut modifiers = Modifiers::NONE;
+                // "key alt+Slash /": the press and the text it types, in one frame (a keyboard's)
+                let (rest, typed) = match rest.split_once(' ') {
+                    Some((k, t)) => (k, Some(t.to_string())),
+                    None => (rest, None),
+                };
                 let mut name = rest;
                 loop {
                     if let Some(k) = name.strip_prefix("ctrl+") {
@@ -1862,7 +1867,9 @@ fn parse_script(s: &str) -> std::collections::VecDeque<Vec<egui::Event>> {
                 }
                 if let Some(key) = Key::from_name(name) {
                     let ev = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
-                    out.push_back(vec![Event::ModifiersChanged(modifiers), ev(true)]);
+                    let mut press = vec![Event::ModifiersChanged(modifiers), ev(true)];
+                    press.extend(typed.map(Event::Text));
+                    out.push_back(press);
                     out.push_back(vec![ev(false), Event::ModifiersChanged(Modifiers::NONE)]);
                     out.push_back(vec![]);
                 }
