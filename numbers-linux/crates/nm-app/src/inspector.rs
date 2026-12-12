@@ -355,7 +355,7 @@ fn cell_text(app: &mut App, ui: &mut egui::Ui, sel: crate::app::Sel) {
                 (false, true) => "Italic",
                 _ => "Regular",
             };
-            theme::combo("cell-typeface").selected_text(typeface).width(ui.available_width() - 100.0).show_ui(ui, |ui| {
+            theme::combo("cell-typeface").selected_text(typeface).width(kn_ui::theme::left_of_stepper(ui)).show_ui(ui, |ui| {
                 for (n, bo, it) in [("Regular", false, false), ("Italic", false, true), ("Bold", true, false), ("Bold Italic", true, true)] {
                     if ui.selectable_label(n == typeface, n).clicked() && n != typeface {
                         if bo != run.bold {
@@ -408,7 +408,7 @@ fn cell_text(app: &mut App, ui: &mut egui::Ui, sel: crate::app::Sel) {
             }
         }
         // tooltips for the icons
-        let row = egui::Rect::from_min_size(before, egui::vec2(ui.available_width(), 30.0));
+        let row = egui::Rect::from_min_size(before, egui::vec2(ui.available_width(), kn_ui::theme::CONTROL_H));
         if let Some(p) = ui.ctx().pointer_hover_pos().filter(|p| row.contains(*p)) {
             let k = (((p.x - row.min.x) / (row.width() / 5.0)) as usize).min(4);
             egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with("cell-align-tip"), egui::PopupAnchor::Pointer).gap(12.0).show(|ui| {

@@ -919,7 +919,7 @@ fn style(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
 /// Segmented control of icons (Keynote's alignment rows): draws `n` cells, the selected one blue,
 /// `draw(painter, cell rect, index, colour)` paints each icon. Returns the clicked cell.
 pub(crate) fn icon_segments(ui: &mut egui::Ui, id: &str, n: usize, selected: Option<usize>, draw: impl Fn(&egui::Painter, egui::Rect, usize, Color32)) -> Option<usize> {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), kn_ui::theme::CONTROL_H), egui::Sense::hover());
     let p = ui.painter().clone();
     p.rect_filled(rect, 7.0, theme::CONTROL_BG());
     p.rect_stroke(rect, 7.0, egui::Stroke::new(1.0, theme::SEPARATOR()), egui::StrokeKind::Inside);
@@ -1058,7 +1058,7 @@ pub(crate) fn text(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
             (false, true) => "Italic",
             _ => "Regular",
         };
-        theme::combo("typeface").selected_text(typeface).width(ui.available_width() - 100.0).show_ui(ui, |ui| {
+        theme::combo("typeface").selected_text(typeface).width(kn_ui::theme::left_of_stepper(ui)).show_ui(ui, |ui| {
             for (n, b, i) in [("Regular", false, false), ("Italic", false, true), ("Bold", true, false), ("Bold Italic", true, true)] {
                 if ui.selectable_label(n == typeface, n).clicked() && n != typeface {
                     if b != run.bold {
@@ -1077,13 +1077,13 @@ pub(crate) fn text(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
     });
     ui.horizontal(|ui| {
         let w = ui.available_width();
-        ui.allocate_ui(egui::vec2(w - 110.0, 30.0), |ui| {
+        ui.allocate_ui(egui::vec2(w - kn_ui::theme::STEPPER_W - ui.spacing().item_spacing.x, kn_ui::theme::CONTROL_H), |ui| {
             if let Some(c) = bius(ui, "bius", &run) {
                 changes.push(c);
             }
         });
         // ⚙ advanced options (Keynote's gear menu)
-        let gear = gear_button(ui, 96.0);
+        let gear = gear_button(ui, kn_ui::theme::STEPPER_W);
         egui::Popup::menu(&gear).show(|ui| {
             ui.set_min_width(220.0);
             let mut tracking = run.tracking * 100.0;
@@ -1459,7 +1459,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui, id: kn_format::ObjId) {
 /// The B I U S row (several can be on): the clicked one as a property change.
 pub(crate) fn bius(ui: &mut egui::Ui, id: &str, run: &kn_model::CharStyle) -> Option<(&'static str, TextProp)> {
     let states = [run.bold, run.italic, run.underline, run.strike];
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), kn_ui::theme::CONTROL_H), egui::Sense::hover());
     let p = ui.painter().clone();
     p.rect_filled(rect, 7.0, theme::CONTROL_BG());
     p.rect_stroke(rect, 7.0, egui::Stroke::new(1.0, theme::SEPARATOR()), egui::StrokeKind::Inside);
@@ -1493,7 +1493,7 @@ pub(crate) fn bius(ui: &mut egui::Ui, id: &str, run: &kn_model::CharStyle) -> Op
 
 /// The advanced font options' button: the font gear and a chevron, the pair centred in it.
 fn gear_button(ui: &mut egui::Ui, width: f32) -> egui::Response {
-    let resp = ui.add_sized([width, 30.0], egui::Button::new(""));
+    let resp = ui.add_sized([width, kn_ui::theme::CONTROL_H], egui::Button::new(""));
     let col = if resp.enabled() { theme::TEXT() } else { ui.visuals().disable(theme::TEXT()) };
     let c = resp.rect.center();
     let cell = |x: f32| egui::Rect::from_center_size(egui::pos2(x, c.y), egui::vec2(kn_ui::icons::PANEL, resp.rect.height()));

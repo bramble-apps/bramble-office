@@ -2364,7 +2364,7 @@ fn style(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
 /// Segmented control of icons (Keynote's alignment rows): draws `n` cells, the selected one blue,
 /// `draw(painter, cell rect, index, colour)` paints each icon. Returns the clicked cell.
 fn icon_segments(ui: &mut egui::Ui, id: &str, n: usize, selected: Option<usize>, draw: impl Fn(&egui::Painter, egui::Rect, usize, Color32)) -> Option<usize> {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), kn_ui::theme::CONTROL_H), egui::Sense::hover());
     let p = ui.painter().clone();
     p.rect_filled(rect, 7.0, kn_ui::usertheme::color("control-bg", crate::theme::gray(0x33)));
     let w = rect.width() / n as f32;
@@ -2514,7 +2514,7 @@ fn text(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
             (false, true) => "Italic",
             _ => "Regular",
         };
-        theme::combo("typeface").selected_text(typeface).width(ui.available_width() - 100.0).show_ui(ui, |ui| {
+        theme::combo("typeface").selected_text(typeface).width(kn_ui::theme::left_of_stepper(ui)).show_ui(ui, |ui| {
             for (n, b, i) in [("Regular", false, false), ("Italic", false, true), ("Bold", true, false), ("Bold Italic", true, true)] {
                 if ui.selectable_label(n == typeface, n).clicked() && n != typeface {
                     if b != run.bold {
@@ -2533,10 +2533,10 @@ fn text(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
     });
     ui.horizontal(|ui| {
         let w = ui.available_width();
-        ui.allocate_ui(egui::vec2(w - 110.0, 30.0), |ui| {
+        ui.allocate_ui(egui::vec2(w - kn_ui::theme::STEPPER_W - ui.spacing().item_spacing.x, kn_ui::theme::CONTROL_H), |ui| {
             let states = [run.bold, run.italic, run.underline, run.strike];
             // several can be on at once: draw each "on" cell blue
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), kn_ui::theme::CONTROL_H), egui::Sense::hover());
             let p = ui.painter().clone();
             p.rect_filled(rect, 7.0, kn_ui::usertheme::color("control-bg", crate::theme::gray(0x33)));
             let cw = rect.width() / 4.0;
@@ -2563,7 +2563,7 @@ fn text(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
             }
         });
         // ⚙ advanced options (Keynote's gear menu)
-        let gear = ui.add_sized([96.0, 30.0], egui::Button::new(""));
+        let gear = ui.add_sized([kn_ui::theme::STEPPER_W, kn_ui::theme::CONTROL_H], egui::Button::new(""));
         {
             // the gear icon, then the chevron, the pair centred in the button
             let fg = theme::TEXT();

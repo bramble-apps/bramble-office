@@ -541,6 +541,16 @@ pub fn checkbox(ui: &mut egui::Ui, on: &mut bool, text: impl Into<egui::WidgetTe
 
 
 /// macOS number field with a ⌃⌄ stepper on its right. Returns true when the value changed.
+/// The height of an inspector control (pop-up, field, segmented row, button): the Mac's 24.
+pub const CONTROL_H: f32 = 24.0;
+/// A stepper's width (field and chevrons): the right column of the Text pane's font rows, the
+/// font options button below it the same.
+pub const STEPPER_W: f32 = 82.0;
+/// The left column of a font row beside a stepper (typeface, B I U S): the rest of the row.
+pub fn left_of_stepper(ui: &egui::Ui) -> f32 {
+    ui.available_width() - STEPPER_W - ui.spacing().item_spacing.x
+}
+
 pub fn stepper(ui: &mut egui::Ui, v: &mut f64, step: f64, range: std::ops::RangeInclusive<f64>, suffix: &str, decimals: usize) -> bool {
     let mut changed = false;
     // always field-then-chevrons, even inside a right-to-left row

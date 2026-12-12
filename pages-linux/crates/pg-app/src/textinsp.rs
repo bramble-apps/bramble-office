@@ -258,7 +258,7 @@ fn style_tab(app: &mut App, ui: &mut egui::Ui, t: &Target) {
             (false, true) => "Italic",
             _ => "Regular",
         };
-        theme::combo("typeface").selected_text(typeface).width(ui.available_width() - 100.0).show_ui(ui, |ui| {
+        theme::combo("typeface").selected_text(typeface).width(kn_ui::theme::left_of_stepper(ui)).show_ui(ui, |ui| {
             for (n, b, i) in [("Regular", false, false), ("Italic", false, true), ("Bold", true, false), ("Bold Italic", true, true)] {
                 if ui.selectable_label(n == typeface, n).clicked() && n != typeface {
                     if b != cs.bold {
@@ -278,9 +278,9 @@ fn style_tab(app: &mut App, ui: &mut egui::Ui, t: &Target) {
     // B I U S
     ui.horizontal(|ui| {
         let w = ui.available_width();
-        ui.allocate_ui(egui::vec2(w - 110.0, 30.0), |ui| {
+        ui.allocate_ui(egui::vec2(w - kn_ui::theme::STEPPER_W - ui.spacing().item_spacing.x, kn_ui::theme::CONTROL_H), |ui| {
             let states = [cs.bold, cs.italic, cs.underline, cs.strike];
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), kn_ui::theme::CONTROL_H), egui::Sense::hover());
             let p = ui.painter().clone();
             p.rect_filled(rect, 7.0, kn_ui::usertheme::color("control-bg", theme::gray(0x33)));
             let cw = rect.width() / 4.0;

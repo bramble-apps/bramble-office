@@ -525,6 +525,10 @@ pub fn color_well(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug,
     let p = ui.painter();
     // one capsule: the colour filling its left part (the Mac's well), then the wheel button
     p.rect_filled(r, 6.0, ui.visuals().widgets.inactive.weak_bg_fill);
+    // hovering the wheel lightens its part (no outline: the Mac's)
+    if wresp.hovered() {
+        p.rect_filled(wheel, egui::CornerRadius { nw: 0, sw: 0, ne: 6, se: 6 }, ui.visuals().widgets.hovered.weak_bg_fill);
+    }
     let left = egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 };
     if c.a() < 255 {
         checker_rounded(p, swatch, 6.0);
@@ -540,9 +544,6 @@ pub fn color_well(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug,
         let cc = pos2(swatch.max.x - 11.0, swatch.center().y);
         p.circle_filled(cc, 7.5, Color32::from_black_alpha(110));
         crate::icons::draw(p, Rect::from_center_size(cc + vec2(0.0, 0.5), vec2(10.0, 10.0)), crate::icons::Icon::ChevronDown, Color32::WHITE);
-    }
-    if wresp.hovered() {
-        p.rect_stroke(r, 6.0, Stroke::new(1.0, crate::theme::ACCENT()), egui::StrokeKind::Inside);
     }
     let mut changed = false;
     // the presets popover: a compact grid under the well, its arrow pointing at the pop-up
