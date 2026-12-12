@@ -128,9 +128,20 @@ pub const CRAYONS: [u32; 48] = [
 /// The see-through checkerboard inside a rounded rectangle (nothing past its corners: a
 /// rounded colour on top leaves no white corners).
 fn checker_rounded(painter: &egui::Painter, r: Rect, radius: f32) {
-    painter.rect_filled(r, radius, Color32::from_gray(0xff));
+    checker_corners(painter, r, radius, radius);
+}
+
+/// A checkerboard with its left corners rounded by `left` and its right ones by `right` (the
+/// colour well's swatch: round on the left, square where the wheel starts).
+fn checker_corners(painter: &egui::Painter, r: Rect, left: f32, right: f32) {
+    let (lr, rr) = (left.round() as u8, right.round() as u8);
+    painter.rect_filled(r, egui::CornerRadius { nw: lr, sw: lr, ne: rr, se: rr }, Color32::from_gray(0xff));
     let inside = |q: egui::Pos2| {
-        // the point lies in the rounded rectangle
+        // the point lies in the rounded rectangle (each side's own radius)
+        let radius = if q.x < r.center().x { left } else { right };
+        if radius <= 0.0 {
+            return true;
+        }
         let cx = q.x.clamp(r.min.x + radius, r.max.x - radius);
         let cy = q.y.clamp(r.min.y + radius, r.max.y - radius);
         (q - pos2(cx, cy)).length() <= radius + 0.01
@@ -517,8 +528,9 @@ const WELL_SEEN: &str = "kn-ui-colors-seen";
 /// ([`colors_window`]) on this colour. Returns true when the colour changed.
 pub fn color_well(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, c: &mut Color32, width: f32) -> bool {
     let id = ui.scope_id().with(("color-well", id));
-    let (r, _) = ui.allocate_exact_size(vec2(width, 24.0), Sense::hover());
-    let wheel = Rect::from_min_max(pos2(r.max.x - 24.0, r.min.y), r.max);
+    // the Mac's well: 64 x 20 pt, the wheel part square
+    let (r, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
+    let wheel = Rect::from_min_max(pos2(r.max.x - 20.0, r.min.y), r.max);
     let swatch = Rect::from_min_max(r.min, pos2(wheel.min.x, r.max.y));
     let sresp = ui.interact(swatch, id.with("swatch"), Sense::click());
     let wresp = ui.interact(wheel, id.with("wheel"), Sense::click());
@@ -531,19 +543,19 @@ pub fn color_well(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug,
     }
     let left = egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 };
     if c.a() < 255 {
-        checker_rounded(p, swatch, 6.0);
+        checker_corners(p, swatch, 6.0, 0.0);
     }
     p.rect_filled(swatch, left, *c);
     p.rect_stroke(swatch, left, Stroke::new(1.0, Color32::from_black_alpha(60)), egui::StrokeKind::Inside);
     // the suite's colour wheel (white at its centre), as the toolbar's Colors
-    crate::icons::draw(p, Rect::from_center_size(wheel.center(), vec2(21.3, 21.3)), crate::icons::Icon::Palette, Color32::WHITE);
-    p.circle_stroke(wheel.center(), 8.0, Stroke::new(1.0, Color32::from_black_alpha(60)));
+    crate::icons::draw(p, Rect::from_center_size(wheel.center(), vec2(18.6, 18.6)), crate::icons::Icon::Palette, Color32::WHITE);
+    p.circle_stroke(wheel.center(), 7.0, Stroke::new(1.0, Color32::from_black_alpha(60)));
     // hovering the colour: a pop-up arrow at its right, white in a see-through dark circle so
     // it shows on light colours too
     if sresp.hovered() {
-        let cc = pos2(swatch.max.x - 11.0, swatch.center().y);
-        p.circle_filled(cc, 7.5, Color32::from_black_alpha(110));
-        crate::icons::draw(p, Rect::from_center_size(cc + vec2(0.0, 0.5), vec2(10.0, 10.0)), crate::icons::Icon::ChevronDown, Color32::WHITE);
+        let cc = pos2(swatch.max.x - 10.0, swatch.center().y);
+        p.circle_filled(cc, 6.5, Color32::from_black_alpha(110));
+        crate::icons::draw(p, Rect::from_center_size(cc + vec2(0.0, 0.5), vec2(9.0, 9.0)), crate::icons::Icon::ChevronDown, Color32::WHITE);
     }
     let mut changed = false;
     // the presets popover: a compact grid under the well, its arrow pointing at the pop-up
@@ -558,7 +570,7 @@ pub fn color_well(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug,
         let (cols, cell, gap, pad, beak) = (12usize, 16.0f32, 3.0f32, 8.0f32, 7.0f32);
         let rows = presets.len().div_ceil(cols);
         let size = vec2(cols as f32 * cell + (cols - 1) as f32 * gap + 2.0 * pad, rows as f32 * cell + (rows - 1) as f32 * gap + 2.0 * pad);
-        let tip = pos2(swatch.max.x - 11.0, swatch.max.y + 2.0);
+        let tip = pos2(swatch.max.x - 10.0, swatch.max.y + 2.0);
         let screen = ui.ctx().content_rect();
         let x0 = (tip.x - size.x + 24.0).clamp(screen.min.x + 6.0, (screen.max.x - size.x - 6.0).max(screen.min.x + 6.0));
         let body = Rect::from_min_size(pos2(x0, tip.y + beak), size);

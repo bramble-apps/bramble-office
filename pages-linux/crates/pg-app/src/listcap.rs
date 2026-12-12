@@ -25,6 +25,13 @@ fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     });
 }
 
+/// Pages' indents row: "Indents:" then the Bullet and Text fields side by side, each named
+/// under its field. Returns which one changed.
+fn indents_row(ui: &mut egui::Ui, bullet: &mut f64, text: &mut f64) -> (bool, bool) {
+    let c = kn_ui::theme::captioned_steppers(ui, Some("Indents:"), &mut [("Bullet", bullet, 0.0..=500.0), ("Text", text, 0.0..=500.0)], " pt");
+    (c[0], c[1])
+}
+
 fn c32(c: kn_model::Color) -> Color32 {
     Color32::from_rgba_unmultiplied((c.r * 255.0) as u8, (c.g * 255.0) as u8, (c.b * 255.0) as u8, (c.a * 255.0) as u8)
 }
@@ -89,7 +96,49 @@ pub fn bullets_section(app: &mut App, ui: &mut egui::Ui, t: &Target) {
         app.edit("List", |d, h| pg_core::edit::set_list_style(d, h, st, t.a, t.b, l));
         return;
     }
-    let Some(list) = list.filter(|_| open && name != "None") else { return };
+    if !open {
+        return;
+    }
+    let list = list.filter(|_| name != "None");
+    // no list: the section still opens (Pages'): "No Bullet" (pick a kind to start a list) and
+    // the indents, greyed until there is a list to indent
+    let Some(list) = list else {
+        let kinds = [(0u64, "No Bullet"), (2, "Text Bullet"), (1, "Image Bullet"), (3, "Numbers")];
+        let mut start: Option<u64> = None;
+        row(ui, "", |ui| {
+            theme::combo("list-kind").selected_text("No Bullet").width(150.0).show_ui(ui, |ui| {
+                for (k, n) in kinds {
+                    if ui.selectable_label(k == 0, n).clicked() && k != 0 {
+                        start = Some(k);
+                    }
+                }
+            });
+        });
+        let (mut bi, mut ti) = (0.0, 0.0);
+        ui.add_enabled_ui(false, |ui| indents_row(ui, &mut bi, &mut ti));
+        if let Some(k) = start {
+            // the document's list style of that kind (a bullet, numbers or an image)
+            let pick = markers.iter().filter(|(_, n, _)| n != "None").find(|(id, n, mark)| {
+                let numbered = mark.chars().next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '(');
+                let kind = app.doc().map(|d| pg_core::edit::list_level(d, *id, 0).kind);
+                kind == Some(k) || match k {
+                    3 => numbered,
+                    1 => n.to_lowercase().contains("image"),
+                    _ => !numbered && !n.to_lowercase().contains("image"),
+                }
+            }).or_else(|| markers.iter().find(|(_, n, _)| n != "None")).map(|m| m.0);
+            if let Some(id) = pick {
+                let (st, a, b) = (t.storage, t.a, t.b);
+                app.edit("List", |d, h| {
+                    pg_core::edit::set_list_style(d, h, st, a, b, Some(id));
+                    if pg_core::edit::list_level(d, id, level).kind != k {
+                        pg_core::edit::set_list_level(d, h, st, a, b, level, &|l| l.kind = k);
+                    }
+                });
+            }
+        }
+        return;
+    };
     let cur = app.doc().map(|d| pg_core::edit::list_level(d, list, level)).unwrap_or(ListLevel { kind: 0, string: "•".into(), number: 0, indent: 0.0, text_indent: 18.0, scale: 1.0, tiered: false });
     let mut change: Option<ListLevel> = None;
     let mut next = cur.clone();
@@ -152,20 +201,16 @@ pub fn bullets_section(app: &mut App, ui: &mut egui::Ui, t: &Target) {
             }
         });
     }
-    ui.label(theme::bold("Indents"));
     let (mut bi, mut ti) = (f64::from(cur.indent), f64::from(cur.text_indent));
-    row(ui, "Bullet", |ui| {
-        if theme::stepper(ui, &mut bi, 1.0, 0.0..=500.0, " pt", 0) {
-            next.indent = bi as f32;
-            change = Some(next.clone());
-        }
-    });
-    row(ui, "Text", |ui| {
-        if theme::stepper(ui, &mut ti, 1.0, 0.0..=500.0, " pt", 0) {
-            next.text_indent = ti as f32;
-            change = Some(next.clone());
-        }
-    });
+    let (b_changed, t_changed) = indents_row(ui, &mut bi, &mut ti);
+    if b_changed {
+        next.indent = bi as f32;
+        change = Some(next.clone());
+    }
+    if t_changed {
+        next.text_indent = ti as f32;
+        change = Some(next.clone());
+    }
     if let Some(n) = change {
         let st = t.storage;
         app.edit("List", |d, h| pg_core::edit::set_list_level(d, h, st, t.a, t.b, level, &|l| *l = n.clone()));

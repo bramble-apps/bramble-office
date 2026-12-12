@@ -110,7 +110,7 @@ fn format_controls(ui: &mut egui::Ui, id: &str, cur: Option<&kn_format::Msg>) ->
 /// A colour well for an optional colour; Some(new) when changed.
 fn well(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, cur: Color) -> Option<Color> {
     let mut c = c32(cur);
-    crate::colors::color_well(ui, id, &mut c, 110.0).then(|| kcol(c))
+    crate::colors::color_well(ui, id, &mut c, 64.0).then(|| kcol(c))
 }
 
 /// Format > Chart: data, type, options (legend, title, border), background, corners, gaps.

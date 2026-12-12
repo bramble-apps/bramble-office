@@ -28,7 +28,7 @@ fn segmented(ui: &mut egui::Ui, labels: &[&str], cur: &mut usize, radius: f32) {
     if *cur >= labels.len() {
         *cur = 0;
     }
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), if radius >= 12.0 { 32.0 } else { kn_ui::theme::CONTROL_H }), egui::Sense::hover());
     let p = ui.painter().clone();
     if kn_ui::glass::enabled() && radius >= 12.0 {
         // the inspector's tabs on liquid glass (no lens: the panel under it is plain)
@@ -49,7 +49,7 @@ fn segmented(ui: &mut egui::Ui, labels: &[&str], cur: &mut usize, radius: f32) {
         if sel {
             p.rect_filled(r, radius, theme::ACCENT()); // (over the whole cell, its border too)
         } else if resp.hovered() {
-            p.rect_filled(r.shrink(2.0), radius - 2.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
+            p.rect_filled(r, radius, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
         }
         if i > 0 && !sel && *cur != i - 1 {
             p.line_segment([egui::pos2(r.min.x, r.min.y + 8.0), egui::pos2(r.min.x, r.max.y - 8.0)], egui::Stroke::new(1.0, kn_ui::usertheme::color("separator", theme::gray(0x55))));
@@ -59,7 +59,9 @@ fn segmented(ui: &mut egui::Ui, labels: &[&str], cur: &mut usize, radius: f32) {
             *cur = i;
         }
     }
-    ui.add_space(10.0);
+    // the top tabs keep their room; an inner switch (Style | Layout) sits 24 pt tall, its
+    // section divider close under it (the Mac's)
+    ui.add_space(if radius >= 12.0 { 10.0 } else { 2.0 });
 }
 
 /// Format > Gallery (Keynote 15.4, R29): Title and Caption (one per image or the same for all),
@@ -971,7 +973,7 @@ pub(crate) fn icon_segments(ui: &mut egui::Ui, id: &str, n: usize, selected: Opt
         if sel {
             p.rect_filled(r, 7.0, theme::ACCENT()); // (over the whole cell, its border too)
         } else if resp.hovered() {
-            p.rect_filled(r.shrink(2.0), 5.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
+            p.rect_filled(r, 7.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
         }
         if i > 0 && !sel && selected != Some(i - 1) {
             p.line_segment([egui::pos2(r.min.x, r.min.y + 8.0), egui::pos2(r.min.x, r.max.y - 8.0)], egui::Stroke::new(1.0, kn_ui::usertheme::color("separator", theme::gray(0x55))));
@@ -1126,10 +1128,10 @@ pub(crate) fn text(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
                 let r = egui::Rect::from_min_size(egui::pos2(rect.min.x + cw * i as f32, rect.min.y), egui::vec2(cw, rect.height()));
                 let resp = ui.interact(r, ui.scope_id().with(("bius", i)), egui::Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, ["Bold", "Italic", "Underline", "Strikethrough"][i]));
-                if on {
-                    p.rect_filled(r, 7.0, theme::ACCENT()); // (over the whole cell, its border too)
-                } else if resp.hovered() {
-                    p.rect_filled(r.shrink(2.0), 5.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
+                // on cells join into one run, a thin white line between neighbours
+                kn_ui::theme::seg_cell(&p, r, 7.0, on, i > 0 && states[i - 1], i < 3 && states[i + 1], resp.hovered(), kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
+                if i > 0 && !on && !states[i - 1] {
+                    p.line_segment([egui::pos2(r.min.x, r.min.y + 6.0), egui::pos2(r.min.x, r.max.y - 6.0)], egui::Stroke::new(1.0, kn_ui::usertheme::color("separator", theme::gray(0x55))));
                 }
                 let ink = if on { kn_ui::usertheme::color("text", Color32::WHITE) } else { kn_ui::usertheme::color("text", theme::gray(0xee)) };
                 kn_ui::icons::panel(&p, r, *icon, ink);
@@ -1323,7 +1325,7 @@ pub(crate) fn arrange(app: &mut App, ui: &mut egui::Ui, selected: &[kn_model::Dr
                     let resp = ui.interact(r, ui.scope_id().with(("layer", *label)), egui::Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *label));
                     if resp.hovered() {
-                        ui.painter().rect_filled(r.shrink(2.0), 5.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x44)));
+                        ui.painter().rect_filled(r, 7.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x44)));
                     }
                     kn_ui::icons::panel(ui.painter(), r, *icon, theme::TEXT());
                     theme::centered(ui.painter(), egui::pos2(r.center().x, rect.max.y + 10.0), *label, egui::FontId::new(12.0, egui::FontFamily::Name("bold".into())), theme::TEXT());

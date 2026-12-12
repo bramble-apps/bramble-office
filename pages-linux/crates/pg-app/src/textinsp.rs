@@ -120,11 +120,28 @@ fn style_button(app: &mut App, ui: &mut egui::Ui, t: &Target) {
         ui.label(RichText::new(&shown).size(17.0).color(crate::look::style_button_colors().1));
     });
     let r = fr.response.rect;
-    kn_ui::icons::draw(ui.painter(), egui::Rect::from_center_size(egui::pos2(r.max.x - 22.0, r.center().y), egui::vec2(16.0, 16.0)), kn_ui::icons::Icon::ChevronDown, crate::look::style_button_colors().1);
     let pr = ui.interact(r, ui.scope_id().with("para-style"), egui::Sense::click());
+    // changed text: an accent "Update" pill inside the button at its right, the same space above,
+    // below and right of it as between it and the arrow (Pages'); the arrow moves left of it
+    let pad = 7.0;
+    let mut arrow_x = r.max.x - 22.0;
+    let mut update = false;
+    if over {
+        let font = egui::FontId::proportional(13.0);
+        let g = ui.painter().layout_no_wrap("Update".into(), font, Color32::WHITE);
+        let pill = egui::Rect::from_min_max(egui::pos2(r.max.x - pad - g.size().x - 24.0, r.min.y + pad), egui::pos2(r.max.x - pad, r.max.y - pad));
+        let ur = ui.interact(pill, ui.scope_id().with("para-style-update"), egui::Sense::click()).on_hover_text("Change the style to match this text");
+        let fill = if ur.hovered() { theme::ACCENT().linear_multiply(0.85) } else { theme::ACCENT() };
+        ui.painter().rect_filled(pill, pill.height() / 2.0, fill);
+        ui.painter().galley(pill.center() - g.size() / 2.0, g, Color32::WHITE);
+        if ur.clicked() {
+            update = true;
+        }
+        arrow_x = pill.min.x - pad - 8.0;
+    }
+    kn_ui::icons::draw(ui.painter(), egui::Rect::from_center_size(egui::pos2(arrow_x, r.center().y), egui::vec2(16.0, 16.0)), kn_ui::icons::Icon::ChevronDown, crate::look::style_button_colors().1);
     pr.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Paragraph Style"));
     let mut pick = None;
-    let mut update = false;
     let mut create = false;
     egui::Popup::menu(&pr).width(r.width()).show(|ui| {
         ui.horizontal(|ui| {
@@ -172,23 +189,6 @@ fn style_button(app: &mut App, ui: &mut egui::Ui, t: &Target) {
             }
         });
     });
-    if over {
-        // Pages: two regular buttons side by side under the style button
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            let gap = ui.spacing().item_spacing.x;
-            let w = ((ui.available_width() - gap) / 2.0).max(40.0);
-            let button = |ui: &mut egui::Ui, label: &str, tip: &str| {
-                ui.add(egui::Button::new(RichText::new(label).size(13.0)).min_size(egui::vec2(w, 26.0)).corner_radius(7).fill(kn_ui::usertheme::color("control-bg", theme::gray(0x38)))).on_hover_text(tip).clicked()
-            };
-            if button(ui, "Update", "Change the style to match this text") {
-                update = true;
-            }
-            if button(ui, "Revert", "Remove this text's style overrides") {
-                pick = named;
-            }
-        });
-    }
     let st = t.storage;
     if let Some(id) = pick {
         app.edit("Paragraph Style", |d, h| {
@@ -217,7 +217,6 @@ pub fn text_panel(app: &mut App, ui: &mut egui::Ui) {
     let mut sub = app.text_tab.min(2);
     crate::objinsp::seg_small(ui, &["Style", "Layout", "More"], &mut sub);
     app.text_tab = sub;
-    ui.add_space(4.0);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match sub {
         1 => layout_tab(app, ui, &t),
         2 => more_tab(app, ui, &t),
@@ -288,10 +287,10 @@ fn style_tab(app: &mut App, ui: &mut egui::Ui, t: &Target) {
                 let r = egui::Rect::from_min_size(egui::pos2(rect.min.x + cw * i as f32, rect.min.y), egui::vec2(cw, rect.height()));
                 let resp = ui.interact(r, ui.scope_id().with(("bius", i)), egui::Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, ["Bold", "Italic", "Underline", "Strikethrough"][i]));
-                if on {
-                    p.rect_filled(r, 7.0, theme::ACCENT()); // (over the whole cell, its border too)
-                } else if resp.hovered() {
-                    p.rect_filled(r.shrink(2.0), 5.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
+                // on cells join into one run, a thin white line between neighbours
+                kn_ui::theme::seg_cell(&p, r, 7.0, on, i > 0 && states[i - 1], i < 3 && states[i + 1], resp.hovered(), kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
+                if i > 0 && !on && !states[i - 1] {
+                    p.line_segment([egui::pos2(r.min.x, r.min.y + 6.0), egui::pos2(r.min.x, r.max.y - 6.0)], egui::Stroke::new(1.0, kn_ui::usertheme::color("separator", theme::gray(0x55))));
                 }
                 let ink = if on { kn_ui::usertheme::color("text", Color32::WHITE) } else { kn_ui::usertheme::color("text", theme::gray(0xee)) };
                 kn_ui::icons::panel(&p, r, *icon, ink);
@@ -482,8 +481,8 @@ fn style_tab(app: &mut App, ui: &mut egui::Ui, t: &Target) {
             });
         }
     }
-    // Bullets & Lists and Drop Cap (Pages' popovers and details)
-    ui.separator();
+    // Bullets & Lists and Drop Cap (Pages' popovers and details; the disclosure draws its own
+    // divider)
     crate::listcap::bullets_section(app, ui, t);
     ui.separator();
     crate::listcap::drop_cap_section(app, ui, t);
@@ -518,15 +517,16 @@ fn layout_tab(app: &mut App, ui: &mut egui::Ui, t: &Target) {
         }
     }
     section(ui, "Indents");
-    for (label, field) in [("First", "first_line_indent"), ("Left", "left_indent"), ("Right", "right_indent")] {
-        let cur = lookup(&chain, |p| p.f32(field)).unwrap_or(0.0);
-        row(ui, label, |ui| {
-            let mut v = cur as f64;
-            if theme::stepper(ui, &mut v, 1.0, -500.0..=1000.0, " pt", 0) {
-                let v = v as f32;
-                apply_para(app, "Indent", move |pp| pp.set_f32(field, v));
-            }
-        });
+    // First, Left, Right: three fields in one row, each named underneath (Pages')
+    let fields = ["first_line_indent", "left_indent", "right_indent"];
+    let mut vals: Vec<f64> = fields.iter().map(|f| lookup(&chain, |p| p.f32(f)).unwrap_or(0.0) as f64).collect();
+    let [a, b, c] = &mut vals[..] else { unreachable!() };
+    let changed = kn_ui::theme::captioned_steppers(ui, None, &mut [("First", a, -500.0..=1000.0), ("Left", b, -500.0..=1000.0), ("Right", c, -500.0..=1000.0)], " pt");
+    for (i, field) in fields.into_iter().enumerate() {
+        if changed[i] {
+            let v = vals[i] as f32;
+            apply_para(app, "Indent", move |pp| pp.set_f32(field, v));
+        }
     }
     section(ui, "Tabs");
     let stops = lookup(&chain, |p| p.f32("default_tab_stops")).unwrap_or(36.0);

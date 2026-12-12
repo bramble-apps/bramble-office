@@ -356,6 +356,8 @@ pub fn apply_appearance(ctx: &egui::Context, dark: bool) {
     v.widgets.inactive.bg_fill = CONTROL_BG();
     v.widgets.hovered.weak_bg_fill = crate::usertheme::color("control-hover-bg", pick(Color32::from_rgb(0x48, 0x48, 0x4a), Color32::from_rgb(0xe4, 0xe4, 0xe6)));
     v.widgets.hovered.bg_fill = v.widgets.hovered.weak_bg_fill;
+    // no outline on hover (the Mac's pop-ups, buttons and fields only lighten)
+    v.widgets.hovered.bg_stroke = v.widgets.inactive.bg_stroke;
     v.widgets.noninteractive.bg_fill = PANEL_BG();
     v.widgets.noninteractive.weak_bg_fill = PANEL_BG();
     if !dark {
@@ -554,7 +556,8 @@ pub fn left_of_stepper(ui: &egui::Ui) -> f32 {
 pub fn stepper(ui: &mut egui::Ui, v: &mut f64, step: f64, range: std::ops::RangeInclusive<f64>, suffix: &str, decimals: usize) -> bool {
     let mut changed = false;
     // always field-then-chevrons, even inside a right-to-left row
-    ui.allocate_ui_with_layout(egui::vec2(82.0, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+    // as tall as the pop-ups beside it, so rows of fields keep one even gap
+    ui.allocate_ui_with_layout(egui::vec2(STEPPER_W, CONTROL_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         let suffix = suffix.to_string();
         let r = ui.add_sized(
@@ -798,4 +801,58 @@ mod slide_tests {
         let (_, end) = frames(&ctx, t, f64::from(PANE_SLIDE_S) / 2.0 + 0.05, true);
         assert_eq!(end, 1.0);
     }
+}
+
+/// One cell of a segmented control where several cells can be on (B I U S), the Mac's way: an
+/// "on" cell fills its whole cell in the accent, and neighbouring "on" cells join into one run
+/// (square where they meet) with a thin white line between them, top edge to bottom edge.
+/// Hovering an "off" cell fills its whole cell too.
+#[allow(clippy::too_many_arguments)]
+pub fn seg_cell(p: &egui::Painter, r: egui::Rect, radius: f32, on: bool, prev_on: bool, next_on: bool, hovered: bool, hover: Color32) {
+    let rr = radius.round() as u8;
+    let (l, rt) = (if prev_on { 0 } else { rr }, if next_on { 0 } else { rr });
+    if on {
+        p.rect_filled(r, CornerRadius { nw: l, sw: l, ne: rt, se: rt }, ACCENT());
+        if prev_on {
+            let ppp = p.ctx().pixels_per_point();
+            let x = (r.min.x * ppp).round() / ppp;
+            p.line_segment([egui::pos2(x, r.min.y), egui::pos2(x, r.max.y)], Stroke::new(1.0, Color32::WHITE));
+        }
+    } else if hovered {
+        p.rect_filled(r, rr, hover);
+    }
+}
+
+/// Number fields side by side, each named in small bold type under its field (the Mac's
+/// indents: "First / Left / Right", "Bullet / Text"). With a `lead` label ("Indents:") the
+/// fields sit at the right of the row after it; without one they spread across the row.
+/// Returns which fields changed.
+pub fn captioned_steppers(ui: &mut egui::Ui, lead: Option<&str>, fields: &mut [(&str, &mut f64, std::ops::RangeInclusive<f64>)], suffix: &str) -> Vec<bool> {
+    let mut changed = vec![false; fields.len()];
+    let n = fields.len().max(1) as f32;
+    ui.horizontal(|ui| {
+        let gap = match lead {
+            Some(l) => {
+                ui.label(l);
+                ui.spacing().item_spacing.x
+            }
+            None => ((ui.available_width() - n * STEPPER_W) / (n - 1.0).max(1.0)).max(ui.spacing().item_spacing.x),
+        };
+        let total = n * STEPPER_W + (n - 1.0) * gap;
+        if lead.is_some() {
+            ui.add_space((ui.available_width() - total).max(0.0));
+        }
+        ui.spacing_mut().item_spacing.x = gap;
+        for (i, (label, v, range)) in fields.iter_mut().enumerate() {
+            ui.allocate_ui_with_layout(egui::vec2(STEPPER_W, 42.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                changed[i] = stepper(ui, v, 1.0, range.clone(), suffix, 0);
+                // the name centred under the field (not its arrows)
+                let (r, _) = ui.allocate_exact_size(egui::vec2(64.0, 14.0), egui::Sense::hover());
+                let ink = if ui.is_enabled() { TEXT() } else { TEXT_DIM() };
+                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, *label, egui::FontId::new(11.0, egui::FontFamily::Name("bold".into())), ink);
+            });
+        }
+    });
+    changed
 }

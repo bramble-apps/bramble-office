@@ -10,6 +10,9 @@ use crate::app::{App, InspMode, InspTab, Owner};
 use crate::objinsp::section;
 
 pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
+    // one even gap between fields, down and across (the Mac's panels)
+    let gap = ui.spacing().item_spacing.x;
+    ui.spacing_mut().item_spacing.y = gap;
     // Format > Grammar: the Problems pane (Spelling and Grammar's), beside the Text tab
     if app.insp_mode == InspMode::Problems {
         let mut cur = 1;

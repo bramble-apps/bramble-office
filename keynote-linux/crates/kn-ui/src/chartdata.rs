@@ -350,7 +350,7 @@ pub(crate) fn switch(ui: &mut egui::Ui, labels: &[&str], cur: &mut usize) {
         if sel {
             p.rect_filled(r, 7.0, theme::ACCENT()); // (over the whole cell, its border too)
         } else if resp.hovered() {
-            p.rect_filled(r.shrink(2.0), 5.0, theme::gray(0x40));
+            p.rect_filled(r, 7.0, theme::gray(0x40));
         }
         theme::centered(&p, r.center(), l, egui::FontId::proportional(12.5), if sel { Color32::WHITE } else { theme::TEXT() });
         if resp.clicked() {

@@ -155,6 +155,9 @@ fn functions_browser(app: &mut App, ui: &mut egui::Ui) {
 }
 
 pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
+    // one even gap between fields, down and across (the Mac's panels)
+    let gap = ui.spacing().item_spacing.x;
+    ui.spacing_mut().item_spacing.y = gap;
     // an object (text box, shape, picture, chart): Keydeck's object inspector
     if let Some(id) = app.canvas.obj.filter(|o| app.table(*o).is_none()) {
         crate::objinsp::ui(app, ui, id);
@@ -329,14 +332,17 @@ fn cell_text(app: &mut App, ui: &mut egui::Ui, sel: crate::app::Sel) {
             pad = Some([v; 4]);
         }
         crate::objinsp::section(ui, "Indents");
-        if let Some(v) = pt_row(ui, "First", para.first_line_indent, -500.0..=500.0) {
-            props.push(("First Line Indent", TextProp::FirstIndent(v)));
+        // First, Left, Right: three fields in one row, each named underneath (the Mac's)
+        let (mut a, mut b, mut c) = (para.first_line_indent as f64, para.left_indent as f64, para.right_indent as f64);
+        let ch = kn_ui::theme::captioned_steppers(ui, None, &mut [("First", &mut a, -500.0..=500.0), ("Left", &mut b, 0.0..=500.0), ("Right", &mut c, 0.0..=500.0)], " pt");
+        if ch[0] {
+            props.push(("First Line Indent", TextProp::FirstIndent(a as f32)));
         }
-        if let Some(v) = pt_row(ui, "Left", para.left_indent, 0.0..=500.0) {
-            props.push(("Left Indent", TextProp::LeftIndent(v)));
+        if ch[1] {
+            props.push(("Left Indent", TextProp::LeftIndent(b as f32)));
         }
-        if let Some(v) = pt_row(ui, "Right", para.right_indent, 0.0..=500.0) {
-            props.push(("Right Indent", TextProp::RightIndent(v)));
+        if ch[2] {
+            props.push(("Right Indent", TextProp::RightIndent(c as f32)));
         }
     } else {
         crate::objinsp::section(ui, "Font");
@@ -375,7 +381,7 @@ fn cell_text(app: &mut App, ui: &mut egui::Ui, sel: crate::app::Sel) {
         // B I U S, then the ⚙ advanced options (Numbers' Font row)
         ui.horizontal(|ui| {
             let w = ui.available_width();
-            ui.allocate_ui(egui::vec2(w - 68.0, 30.0), |ui| {
+            ui.allocate_ui(egui::vec2(w - kn_ui::theme::STEPPER_W - ui.spacing().item_spacing.x, kn_ui::theme::CONTROL_H), |ui| {
                 if let Some(c) = crate::objinsp::bius(ui, "cell-bius", &run) {
                     props.push(c);
                 }
