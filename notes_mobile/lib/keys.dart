@@ -6,7 +6,8 @@
 // find in note, Ctrl+Alt+F the list's search, Ctrl+1/2/3 list / gallery / attachments, Ctrl+P
 // print, Ctrl+K link, Ctrl+Shift+T/H/J/B title / heading / subheading / body, Ctrl+Shift+L
 // checklist, Ctrl+Shift+7/8/9 bulleted / dashed / numbered, Ctrl+Shift+0 / . / , zoom. Text
-// keeps its own keys while it has the caret (Ctrl+A its text, Ctrl+Z its undo).
+// keeps its own keys while it has the caret (Ctrl+A its text, Ctrl+Z its undo). The menus' keys
+// are Settings > Keyboard Shortcuts' (shortcuts.dart): any of them can be given another.
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -16,6 +17,7 @@ import 'export_sheet.dart';
 import 'folders.dart';
 import 'notes_list.dart';
 import 'pdf_export.dart';
+import 'shortcuts.dart';
 import 'state.dart';
 
 class NotesKeys {
@@ -36,81 +38,93 @@ class NotesKeys {
   static bool get _inText => FocusManager.instance.primaryFocus?.context?.findAncestorStateOfType<EditableTextState>() != null;
 
   bool handle(KeyEvent e) {
-    if (e is KeyUpEvent || !active()) return false;
+    // (a Settings > Keyboard Shortcuts field waiting for keys takes them)
+    if (e is KeyUpEvent || recordingShortcut || !active()) return false;
     final k = HardwareKeyboard.instance;
-    final ctrl = k.isControlPressed || k.isMetaPressed, shift = k.isShiftPressed, alt = k.isAltPressed;
-    final key = e.logicalKey, phys = e.physicalKey;
+    final ctrl = k.isControlPressed || k.isMetaPressed, shift = k.isShiftPressed;
+    final key = e.logicalKey;
     final text = _inText;
-    if (ctrl && e is KeyDownEvent) {
-      final done = _menu(key, phys, shift: shift, alt: alt, text: text);
-      if (done) return true;
+    // the menus' shortcuts, as Settings > Keyboard Shortcuts has them (custom, else default):
+    // with Ctrl, Alt or a function key; a press that runs one types nothing
+    if (e is! KeyUpEvent && maybeShortcut(e)) {
+      final chord = chordOf(e);
+      final cmd = chord == null ? null : commandFor(chord, s.settings.bindings);
+      if (cmd != null && e is KeyDownEvent && _menu(cmd, text: text)) return true;
+      // (holding an Alt one down doesn't type its character either)
+      if (cmd != null && e is KeyRepeatEvent && !ctrl) return true;
     }
     if (text || !s.columns) return false;
     return _list(key, ctrl: ctrl, shift: shift);
   }
 
-  /// The menus' shortcuts; whether one ran.
-  bool _menu(LogicalKeyboardKey key, PhysicalKeyboardKey phys, {required bool shift, required bool alt, required bool text}) {
+  /// Runs the menu command `cmd` (shortcuts.dart keyCommands' name); whether it ran (a command
+  /// that doesn't apply leaves the press to the text or the list).
+  bool _menu(String cmd, {required bool text}) {
     bool editor(String command) => s.editorCommand?.call(command) ?? false;
-    if (shift) {
-      final style = {
-        LogicalKeyboardKey.keyT: 'title',
-        LogicalKeyboardKey.keyH: 'heading',
-        LogicalKeyboardKey.keyJ: 'subheading',
-        LogicalKeyboardKey.keyB: 'body',
-        LogicalKeyboardKey.keyL: 'check',
-      }[key];
-      if (style != null) return editor(style);
-      // (by the key, not its shifted character: Shift+7 types "&")
-      final list = {PhysicalKeyboardKey.digit7: 'bullet', PhysicalKeyboardKey.digit8: 'dash', PhysicalKeyboardKey.digit9: 'number'}[phys];
-      if (list != null) return editor(list);
-      final zoom = {PhysicalKeyboardKey.digit0: 0, PhysicalKeyboardKey.period: 1, PhysicalKeyboardKey.comma: -1}[phys];
-      if (zoom != null) {
-        _zoom(zoom);
+    switch (cmd) {
+      case 'Title':
+        return editor('title');
+      case 'Heading':
+        return editor('heading');
+      case 'Subheading':
+        return editor('subheading');
+      case 'Body':
+        return editor('body');
+      case 'Checklist':
+        return editor('check');
+      case 'Bulleted List':
+        return editor('bullet');
+      case 'Dashed List':
+        return editor('dash');
+      case 'Numbered List':
+        return editor('number');
+      case 'Zoom In':
+        _zoom(1);
         return true;
-      }
-      if (key == LogicalKeyboardKey.keyN) {
+      case 'Zoom Out':
+        _zoom(-1);
+        return true;
+      case 'Actual Size':
+        _zoom(0);
+        return true;
+      case 'New Folder':
         showNewFolder(context(), s);
         return true;
-      }
-      if (key == LogicalKeyboardKey.keyZ && !text) {
-        _redo();
-        return true;
-      }
-      return false;
-    }
-    switch (key) {
-      case LogicalKeyboardKey.keyN:
+      case 'New Note':
         newNote();
         return true;
-      case LogicalKeyboardKey.keyD when s.noteId != null && !alt:
+      case 'Duplicate Note' when s.noteId != null:
         s.duplicate(s.noteId!);
         return true;
-      case LogicalKeyboardKey.keyF:
-        if (alt || !editor('find')) s.searchRequest.value++;
+      case 'Find > Find…':
+        if (!editor('find')) s.searchRequest.value++;
         return true;
-      case LogicalKeyboardKey.keyK:
+      case 'Find > Note List Search…':
+        s.searchRequest.value++;
+        return true;
+      case 'Add Link…':
         return editor('link');
-      case LogicalKeyboardKey.keyP when s.noteId != null:
+      case 'Print…' when s.noteId != null:
         _print(s.noteId!);
         return true;
-      case LogicalKeyboardKey.keyZ when !text:
+      // (text keeps its own Undo, Redo and Select All)
+      case 'Undo Typing' when !text:
         _undo();
         return true;
-      case LogicalKeyboardKey.keyA when !text && s.columns:
+      case 'Redo' when !text:
+        _redo();
+        return true;
+      case 'Select All' when !text && s.columns:
         s.pickAll();
         return true;
-    }
-    final view = {PhysicalKeyboardKey.digit1: 1, PhysicalKeyboardKey.digit2: 2, PhysicalKeyboardKey.digit3: 3}[phys];
-    if (view != null) {
-      if (view == 3) {
-        viewAttachments(context(), s, s.lib.notesIn(s.place), s.pickOne);
-      } else {
-        s.settings.gallery = view == 2;
+      case 'as List' || 'as Gallery':
+        s.settings.gallery = cmd == 'as Gallery';
         s.settings.save();
         s.changed();
-      }
-      return true;
+        return true;
+      case 'Show Attachments Browser':
+        viewAttachments(context(), s, s.lib.notesIn(s.place), s.pickOne);
+        return true;
     }
     return false;
   }

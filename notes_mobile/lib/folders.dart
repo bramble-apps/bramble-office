@@ -12,6 +12,7 @@ import 'tags.dart';
 import 'state.dart';
 import 'sync.dart';
 import 'theme.dart';
+import 'ui/bramble_icon.dart';
 import 'ui/dialogs.dart';
 import 'ui/glass.dart';
 import 'ui/page.dart';
@@ -93,7 +94,7 @@ class _FoldersViewState extends State<FoldersView> {
                 items: [GlassItem(label: 'Edit', onTap: _more)],
               )
             else
-              GlassButton(icon: CupertinoIcons.sidebar_left, semantic: 'Hide Sidebar', onTap: widget.onToggleSidebar),
+              GlassButton(icon: brambleSidebar, semantic: 'Hide Sidebar', onTap: widget.onToggleSidebar),
           ],
           bottom: widget.sidebar
               ? null
@@ -232,7 +233,7 @@ class _FoldersViewState extends State<FoldersView> {
         {'label': 'New Smart Folder', 'icon': CupertinoIcons.gear_alt, 'id': 'smart'},
         {'separator': true},
         {'label': 'Settings', 'icon': CupertinoIcons.gear, 'id': 'settings'},
-        if (s.password != null) {'label': 'Lock Now', 'icon': CupertinoIcons.lock, 'id': 'locknow'},
+        if (s.password != null) {'label': 'Lock Now', 'icon': brambleLock, 'id': 'locknow'},
       ],
       (i) {
         switch (i['id']) {
@@ -483,7 +484,7 @@ class SearchPill extends StatelessWidget {
           child: Row(
             children: [
               const SizedBox(width: 14),
-              Icon(CupertinoIcons.search, size: 20, color: p.secondary),
+              suiteOrIcon(brambleSearch, 20, p.secondary),
               const SizedBox(width: 8),
               Expanded(child: child ?? Text('Search', style: Type.body(p.secondary))),
               if (child == null)

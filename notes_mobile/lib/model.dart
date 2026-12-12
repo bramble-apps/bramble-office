@@ -63,7 +63,7 @@ class AllNotes extends Place {
   const AllNotes([this.account]);
   final String? account;
   @override
-  bool operator ==(Object o) => o is AllNotes && o.account == account;
+  bool operator ==(Object other) => other is AllNotes && other.account == account;
   @override
   int get hashCode => 1 ^ account.hashCode;
 }
@@ -72,7 +72,7 @@ class InFolder extends Place {
   const InFolder(this.id);
   final String id;
   @override
-  bool operator ==(Object o) => o is InFolder && o.id == id;
+  bool operator ==(Object other) => other is InFolder && other.id == id;
   @override
   int get hashCode => id.hashCode;
 }
@@ -98,7 +98,7 @@ class WithTag extends Place {
 
   String get _key => '${(chosen.toList()..sort()).join(',')}|${(exclude.toList()..sort()).join(',')}|$all';
   @override
-  bool operator ==(Object o) => o is WithTag && o._key == _key;
+  bool operator ==(Object other) => other is WithTag && other._key == _key;
   @override
   int get hashCode => _key.hashCode ^ 7;
 }

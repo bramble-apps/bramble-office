@@ -95,7 +95,7 @@ class PdfPageImage extends StatelessWidget {
 }
 
 /// The PDF in the note, as the desktop shows one (Notes 4.13) with iOS's touch: a grey band with
-/// a header ("<name> ⌄" for its menu, and Show / Hide Thumbnails) over every page side by side,
+/// a header ("`<name>` ⌄" for its menu, and Show / Hide Thumbnails) over every page side by side,
 /// the next one peeking in at the right; swipe sideways to page through (it snaps a page at a
 /// time, with the rubber band at the ends), "2 of 5" under them; a tap opens the full-screen
 /// viewer at that page. Medium is the same viewer about half as tall; Small is a card.

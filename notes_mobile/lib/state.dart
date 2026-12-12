@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'doc.dart';
 import 'share.dart';
 import 'engine.dart';
+import 'shortcuts.dart';
 import 'model.dart';
 import 'sync.dart';
 import 'undo.dart';
@@ -59,6 +60,18 @@ class Settings {
   /// The notes list as cards (Gallery) instead of rows.
   bool gallery = false;
 
+  /// Settings > Keyboard Shortcuts: the custom shortcuts, as the desktop's settings file keeps
+  /// them (`key:<command>=<shortcut or none>` lines; shortcuts.dart Bindings).
+  String keys = '';
+  Bindings? _bindings;
+
+  /// The custom shortcuts (read from [keys]); setting them writes [keys] (save() keeps them).
+  Bindings get bindings => _bindings ??= Bindings.fromText(keys);
+  set bindings(Bindings b) {
+    _bindings = b.copy();
+    keys = b.toText();
+  }
+
   File? _file;
 
   void load(String dir) {
@@ -82,6 +95,8 @@ class Settings {
       mathResults = j['mathResults'] != false;
       saveToPhotos = j['saveToPhotos'] != false;
       noteBackground = j['noteBackground'] as String? ?? 'dark';
+      keys = j['keys'] as String? ?? '';
+      _bindings = null;
     } catch (_) {}
   }
 
@@ -106,6 +121,7 @@ class Settings {
           'mathResults': mathResults,
           'saveToPhotos': saveToPhotos,
           'noteBackground': noteBackground,
+          'keys': keys,
         }),
       );
     } catch (_) {}

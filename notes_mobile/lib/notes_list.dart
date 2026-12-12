@@ -20,6 +20,7 @@ import 'smart.dart';
 import 'tags.dart';
 import 'state.dart';
 import 'theme.dart';
+import 'ui/bramble_icon.dart';
 import 'ui/dialogs.dart';
 import 'ui/glass.dart';
 import 'ui/page.dart';
@@ -758,8 +759,8 @@ class _NotesListViewState extends State<NotesListView> {
       globalRect(rctx),
       [
         {'label': n.pinned ? 'Unpin Note' : 'Pin Note', 'icon': n.pinned ? CupertinoIcons.pin_slash : CupertinoIcons.pin, 'id': 'pin'},
-        {'label': n.locked ? 'Remove Lock' : 'Lock Note', 'icon': n.locked ? CupertinoIcons.lock_open : CupertinoIcons.lock, 'id': 'lock'},
-        if (!n.locked) {'label': 'Send a Copy', 'icon': CupertinoIcons.share, 'id': 'share'},
+        {'label': n.locked ? 'Remove Lock' : 'Lock Note', 'icon': n.locked ? brambleUnlock : brambleLock, 'id': 'lock'},
+        if (!n.locked) {'label': 'Send a Copy', 'icon': brambleShare, 'id': 'share'},
         {'label': 'Move', 'icon': CupertinoIcons.folder, 'id': 'move'},
         {'separator': true},
         {'label': 'Delete', 'icon': CupertinoIcons.trash, 'id': 'delete', 'destructive': true},
@@ -817,7 +818,7 @@ class _NotesListViewState extends State<NotesListView> {
           ],
         },
         {'label': 'Group By Date', 'icon': CupertinoIcons.calendar, 'id': 'group', 'checked': st.groupByDate},
-        {'label': 'View Attachments', 'icon': CupertinoIcons.paperclip, 'id': 'attachments'},
+        {'label': 'View Attachments', 'icon': brambleMedia, 'id': 'attachments'},
         if (s.place is WithTag && (s.place as WithTag).chosen.isNotEmpty) ...[
           {'separator': true},
           {'label': 'Create Smart Folder', 'icon': CupertinoIcons.gear_alt, 'id': 'tagsmart'},

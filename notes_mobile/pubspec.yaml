@@ -101,6 +101,11 @@ flutter:
         - asset: assets/fonts/SferaMono-BoldItalic.ttf
           weight: 700
           style: italic
+    # the suite's icon font, as the desktop's kn-ui bundles it (Phosphor and Tabler, MIT:
+    # assets/fonts/BrambleIcons-LICENSE-*.txt; tool/bramble_glyphs.py)
+    - family: BrambleIcons
+      fonts:
+        - asset: assets/fonts/BrambleIcons.ttf
 
   # the suite's example custom themes (kn-ui/data/themes)
   assets:

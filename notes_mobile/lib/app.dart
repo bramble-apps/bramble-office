@@ -17,6 +17,7 @@ import 'model.dart';
 import 'notes_list.dart';
 import 'state.dart';
 import 'theme.dart';
+import 'ui/bramble_icon.dart';
 import 'ui/dialogs.dart';
 import 'ui/glass.dart';
 
@@ -275,7 +276,7 @@ class _NotesHomeState extends State<NotesHome> {
                         GlassButton(icon: CupertinoIcons.square_pencil, semantic: 'New Note', onTap: () => s.newNote()),
                         const Spacer(),
                         GlassButton(
-                          icon: CupertinoIcons.search,
+                          icon: brambleSearch,
                           semantic: 'Search',
                           onTap: () {
                             if (_fullScreen) setState(() => _fullScreen = false);
@@ -308,7 +309,7 @@ class _NotesHomeState extends State<NotesHome> {
         leading: three
             ? null
             : GlassButton(
-                icon: CupertinoIcons.sidebar_left,
+                icon: brambleSidebar,
                 semantic: 'Show Sidebar',
                 onTap: () => setState(() => wide ? _sidebarShown = true : _sidebarOver = true),
               ),

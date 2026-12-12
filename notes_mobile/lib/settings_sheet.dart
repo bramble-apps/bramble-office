@@ -8,6 +8,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
 import 'model.dart';
+import 'shortcuts_page.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'user_theme.dart';
@@ -277,6 +278,21 @@ class _SettingsState extends State<_Settings> {
         Card2(
           footer: 'Glass shows the toolbar buttons as Liquid Glass over the note; off, they are solid.',
           children: [CardRow(label: 'Glass Buttons', trailing: sw(st.glass, (v) => st.glass = v))],
+        ),
+        // a hardware keyboard's shortcuts, as the desktop's Settings > Shortcuts
+        Card2(
+          header: 'Keyboard',
+          footer: 'The menus\' shortcuts on a hardware keyboard, as Notes on a computer has them. Any of them can be changed.',
+          children: [
+            CardRow(
+              label: 'Keyboard Shortcuts',
+              value: st.bindings.isEmpty ? null : '${st.bindings.length} changed',
+              chevron: true,
+              onTap: () => showShortcuts(context, widget.state).then((_) {
+                if (mounted) setState(() {});
+              }),
+            ),
+          ],
         ),
         Card2(
           header: 'Sync',

@@ -9,6 +9,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'bramble_icon.dart';
 import 'look.dart';
 
 /// The menus' measures.
@@ -293,7 +294,7 @@ class _Panel extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(b['icon'] as IconData?, size: 25, color: b['destructive'] == true ? const Color(0xFFFF3B30) : fg),
+                        if (b['icon'] is IconData) suiteOrIcon(b['icon'] as IconData, 25, b['destructive'] == true ? const Color(0xFFFF3B30) : fg) else const SizedBox(height: 25),
                         const SizedBox(height: 6),
                         Text(b['label'] as String? ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(14, fg)),
                       ],
@@ -344,7 +345,7 @@ class _Panel extends StatelessWidget {
                       ? CustomPaint(size: const Size(30, 22), painter: _Check(c))
                       : icon == null
                       ? null
-                      : Center(child: Icon(icon, size: 23, color: c)),
+                      : Center(child: suiteOrIcon(icon, 23, c)),
                 ),
                 const SizedBox(width: 12),
               ],

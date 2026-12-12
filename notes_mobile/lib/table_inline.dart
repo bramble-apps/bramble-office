@@ -88,14 +88,14 @@ class InlineTableState extends State<InlineTable> with SingleTickerProviderState
   }
 
   @override
-  void didUpdateWidget(InlineTable old) {
-    super.didUpdateWidget(old);
+  void didUpdateWidget(InlineTable oldWidget) {
+    super.didUpdateWidget(oldWidget);
     // (a save brings the rows back: only taken when they changed elsewhere and no one is typing)
     if (_drag != null) return;
     if (_sel == null && !_same(widget.rows)) {
       _dispose();
       _build(widget.rows);
-    } else if (!identical(widget.base, old.base)) {
+    } else if (!identical(widget.base, oldWidget.base)) {
       _rowFrom = [for (var r = 0; r < _cells.length; r++) r];
       _colFrom = [for (var c = 0; c < _cols; c++) c];
     }

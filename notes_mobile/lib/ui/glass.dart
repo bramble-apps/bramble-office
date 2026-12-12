@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../theme.dart';
+import 'bramble_icon.dart';
 import 'press.dart';
 
 class Glass extends StatelessWidget {
@@ -344,9 +345,13 @@ double opticalSize(IconData? icon, double size) => icon == null ? size : size * 
 /// Cupertino glyphs beside it. Used as an IconData, so the bars can hold it like any symbol.
 const markupIcon = IconData(0xF8FF, fontFamily: 'BrambleGlyphs');
 
-/// A toolbar symbol at the bars' one optical size (the markup pen drawn, the rest from fonts).
-Widget glyphIcon(IconData icon, double size, Color color) =>
-    icon == markupIcon ? MarkupGlyph(size: size, color: color) : Icon(icon, size: opticalSize(icon, size), color: color);
+/// A toolbar symbol at the bars' one optical size (the markup pen drawn, the suite's glyphs from
+/// Bramble Icons as the desktop draws them, the rest from fonts).
+Widget glyphIcon(IconData icon, double size, Color color) => icon == markupIcon
+    ? MarkupGlyph(size: size, color: color)
+    : brambleName(icon) != null
+    ? suiteOrIcon(icon, size, color)
+    : Icon(icon, size: opticalSize(icon, size), color: color);
 
 class MarkupGlyph extends StatelessWidget {
   const MarkupGlyph({super.key, required this.size, required this.color});

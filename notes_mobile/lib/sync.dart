@@ -60,11 +60,11 @@ class SyncRunner extends ChangeNotifier with WidgetsBindingObserver {
   void changed() => _changedAt = DateTime.now();
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState st) {
+  void didChangeAppLifecycleState(AppLifecycleState state) {
     // (back in the app: what changed elsewhere comes in straight away)
-    if (st == AppLifecycleState.resumed) _startedAt = null;
+    if (state == AppLifecycleState.resumed) _startedAt = null;
     // (leaving it: what was typed goes out)
-    if (st == AppLifecycleState.paused && _changedAt != null && (_startedAt == null || _changedAt!.isAfter(_startedAt!))) now();
+    if (state == AppLifecycleState.paused && _changedAt != null && (_startedAt == null || _changedAt!.isAfter(_startedAt!))) now();
   }
 
   void _due() {

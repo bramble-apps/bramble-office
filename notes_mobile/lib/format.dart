@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 
 import 'doc.dart';
 import 'theme.dart';
+import 'ui/bramble_icon.dart';
 import 'ui/glass.dart';
 import 'ui/touch_menu.dart';
 
@@ -276,8 +277,8 @@ class KeyboardBar extends StatelessWidget {
         } else {
           add(CupertinoIcons.textformat, false, (_) => onFormat(), 'Format');
           add(CupertinoIcons.checkmark_circle, para.st == 'check', (_) => c.checklist(), 'Checklist');
-          add(CupertinoIcons.table, false, (_) => onTable(), 'Table');
-          add(CupertinoIcons.paperclip, false, onAttach, 'Attach');
+          add(brambleTable, false, (_) => onTable(), 'Table');
+          add(brambleMedia, false, onAttach, 'Attach');
           add(markupIcon, false, (_) => onMarkup(), 'Markup');
           add(CupertinoIcons.bold, cs.b, (_) => c.toggle('b'), 'Bold');
           add(CupertinoIcons.italic, cs.i, (_) => c.toggle('i'), 'Italic');

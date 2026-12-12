@@ -31,6 +31,7 @@ import 'record_sheet.dart';
 import 'scan.dart';
 import 'table_inline.dart';
 import 'theme.dart';
+import 'ui/bramble_icon.dart';
 import 'ui/dialogs.dart';
 import 'ui/glass.dart';
 import 'ui/touch_menu.dart';
@@ -135,10 +136,10 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
   }
 
   @override
-  void didUpdateWidget(EditorView old) {
-    super.didUpdateWidget(old);
-    if (old.id != widget.id) {
-      saveNow(leaving: true, id: old.id);
+  void didUpdateWidget(EditorView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.id != widget.id) {
+      saveNow(leaving: true, id: oldWidget.id);
       _open();
     }
   }
@@ -161,8 +162,8 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState st) {
-    if (st == AppLifecycleState.paused || st == AppLifecycleState.inactive) saveNow();
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) saveNow();
   }
 
   /// A sync brought notes in: this one is read again unless it's being typed in.
@@ -348,7 +349,7 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
 
         {'separator': true},
         {'label': 'Record Audio', 'icon': CupertinoIcons.waveform, 'id': 'audio'},
-        {'label': 'Attach File', 'icon': CupertinoIcons.paperclip, 'id': 'file'},
+        {'label': 'Attach File', 'icon': brambleMedia, 'id': 'file'},
       ],
       (i) async {
         switch (i['id']) {
@@ -476,7 +477,7 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
         {'label': 'Add Column', 'icon': CupertinoIcons.arrow_right_to_line, 'id': 'col'},
         {'separator': true},
         {'label': 'Convert to Text', 'icon': CupertinoIcons.text_alignleft, 'id': 'text'},
-        {'label': 'Share Table', 'icon': CupertinoIcons.share, 'id': 'share'},
+        {'label': 'Share Table', 'icon': brambleShare, 'id': 'share'},
         {'separator': true},
         {'label': 'Delete Table', 'icon': CupertinoIcons.trash, 'id': 'delete', 'destructive': true},
       ],
@@ -685,11 +686,11 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
             // iOS 26's row: Scan, Pin, Lock
             {'label': 'Scan', 'icon': CupertinoIcons.doc_text_viewfinder, 'id': 'scan', 'enabled': _note != null && !_deleted},
             {'label': meta.pinned ? 'Unpin' : 'Pin Note', 'icon': meta.pinned ? CupertinoIcons.pin_slash : CupertinoIcons.pin, 'id': 'pin'},
-            {'label': meta.locked ? 'Remove' : 'Lock', 'icon': meta.locked ? CupertinoIcons.lock_open : CupertinoIcons.lock, 'id': 'lock'},
+            {'label': meta.locked ? 'Remove' : 'Lock', 'icon': meta.locked ? brambleUnlock : brambleLock, 'id': 'lock'},
           ],
         },
-        {'label': 'Send a Copy', 'icon': CupertinoIcons.share, 'id': 'share', 'enabled': !meta.locked || _note != null},
-        {'label': 'Find in Note', 'icon': CupertinoIcons.search, 'id': 'find'},
+        {'label': 'Send a Copy', 'icon': brambleShare, 'id': 'share', 'enabled': !meta.locked || _note != null},
+        {'label': 'Find in Note', 'icon': brambleSearch, 'id': 'find'},
         {'label': 'Move Note', 'icon': CupertinoIcons.folder, 'id': 'move'},
         if (s.recent.where((r) => r != widget.id && s.lib.note(r) != null).isNotEmpty)
           {
@@ -1078,7 +1079,7 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
             GlassGroup(
               items: [
                 GlassItem(icon: CupertinoIcons.checkmark_circle, onTap: _deleted ? null : (_) => _checklistAtEnd()),
-                GlassItem(icon: CupertinoIcons.paperclip, onTap: _deleted ? null : _attach),
+                GlassItem(icon: brambleMedia, onTap: _deleted ? null : _attach),
                 GlassItem(icon: markupIcon, onTap: _deleted ? null : (_) => _addDrawing()),
               ],
             ),
@@ -1102,7 +1103,7 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
       child: GlassGroup(
         height: 52,
         items: [
-          GlassItem(icon: CupertinoIcons.table, color: p.accent, onTap: _tableMenu),
+          GlassItem(icon: brambleTable, color: p.accent, onTap: _tableMenu),
           GlassItem(icon: CupertinoIcons.arrow_down_to_line, onTap: (_) => t.addRow(r + 1)),
           GlassItem(icon: CupertinoIcons.arrow_right_to_line, onTap: (_) => t.addColumn(col + 1)),
         ],
@@ -1190,7 +1191,7 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
         if (widget.onBack != null) GlassButton(icon: CupertinoIcons.chevron_left, semantic: 'Back', onTap: widget.onBack),
         const Spacer(),
         if (_locked || _note?['locked'] == true) ...[
-          GlassButton(icon: _locked ? CupertinoIcons.lock_fill : CupertinoIcons.lock_open_fill, semantic: 'Lock Now', onTap: _locked ? _unlock : s.lockNow),
+          GlassButton(icon: _locked ? brambleLock : brambleUnlock, semantic: 'Lock Now', onTap: _locked ? _unlock : s.lockNow),
           const SizedBox(width: 8),
         ],
         Builder(
@@ -1198,7 +1199,7 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
             items: [
               if (canEdit && c.canUndo && typing) GlassItem(icon: CupertinoIcons.arrow_uturn_left, onTap: (_) => c.undo()),
               GlassItem(
-                icon: CupertinoIcons.share,
+                icon: brambleShare,
                 onTap: _note == null
                     ? null
                     : (_) {
@@ -1257,8 +1258,8 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
         final n = tools(st);
         final all = <(IconData, String, void Function(BuildContext)?)>[
           (CupertinoIcons.checkmark_circle, 'Checklist', canEdit ? (_) => _checklistAtEnd() : null),
-          (CupertinoIcons.table, 'Table', canEdit ? (_) => _addTable() : null),
-          (CupertinoIcons.paperclip, 'Attach', canEdit ? _attach : null),
+          (brambleTable, 'Table', canEdit ? (_) => _addTable() : null),
+          (brambleMedia, 'Attach', canEdit ? _attach : null),
         ];
         final hidden = all.skip(n).toList();
         final undoHidden = undo && st >= 2;
@@ -1323,7 +1324,7 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
             GlassGroup(
               items: [
                 GlassItem(icon: markupIcon, onTap: canEdit ? (_) => _addDrawing() : null),
-                GlassItem(icon: CupertinoIcons.share, onTap: _note == null ? null : (_) => shareNote(s, widget.id)),
+                GlassItem(icon: brambleShare, onTap: _note == null ? null : (_) => shareNote(s, widget.id)),
                 overflow ? GlassItem(icon: CupertinoIcons.chevron_right_2, onTap: more) : GlassItem(icon: CupertinoIcons.ellipsis, onTap: _more),
               ],
             ),
@@ -1342,7 +1343,7 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
                             child: Row(
                               children: [
                                 const SizedBox(width: 14),
-                                Icon(CupertinoIcons.search, size: opticalSize(CupertinoIcons.search, 20), color: p.secondary),
+                                glyphIcon(brambleSearch, 20, p.secondary),
                                 const SizedBox(width: 8),
                                 Text('Search', style: Type.body(p.secondary)),
                               ],
@@ -1351,7 +1352,7 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
                         ),
                       ),
                     )
-                  : GlassButton(icon: CupertinoIcons.search, semantic: 'Search', onTap: _searchFromBar),
+                  : GlassButton(icon: brambleSearch, semantic: 'Search', onTap: _searchFromBar),
             ),
             if (typing) ...[
               const SizedBox(width: g),
@@ -1429,7 +1430,7 @@ class EditorViewState extends State<EditorView> with WidgetsBindingObserver {
               height: 44,
               child: Padding(
                 padding: const EdgeInsets.only(left: 6),
-                child: Icon(CupertinoIcons.search, size: 18, color: _replacing ? p.accent : p.secondary),
+                child: suiteOrIcon(brambleSearch, 18, _replacing ? p.accent : p.secondary),
               ),
             ),
           ),
