@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import 'glide.dart';
+import 'icons.dart';
 import 'look.dart';
 import 'widgets.dart';
 
@@ -267,7 +268,8 @@ class _ColorPanelState extends State<ColorPanel> {
               width: 32,
               height: 24,
               decoration: BoxDecoration(color: st.mode == m ? look.accent : null, borderRadius: BorderRadius.circular(6)),
-              child: CustomPaint(painter: _Fn((c, s) => _modeIcon(c, s.center(Offset.zero), m, st.mode == m, look))),
+              // (the Mac's, in colour: the suite's icons, icons.rs)
+              child: CustomPaint(painter: _Fn((c, s) => drawPanelIcon(c, Offset.zero & s, const [DIcon.palette, DIcon.colorSliders, DIcon.colorPalettes][m], Colors.white))),
             ),
           ),
         ],
@@ -409,7 +411,7 @@ class _ColorPanelState extends State<ColorPanel> {
               width: 30,
               height: 26,
               decoration: BoxDecoration(color: st.picking ? look.accent : look.gray(0x38), borderRadius: BorderRadius.circular(6)),
-              child: CustomPaint(painter: _Fn((c, s) => _eyedropper(c, (Offset.zero & s).deflate(4), st.picking ? Colors.white : look.text))),
+              child: CustomPaint(painter: _Fn((c, s) => drawPanelIcon(c, Offset.zero & s, DIcon.eyedropper, st.picking ? Colors.white : look.text))),
             ),
           ),
           const SizedBox(width: 6),
@@ -552,54 +554,6 @@ class _Wheel extends CustomPainter {
 
   @override
   bool shouldRepaint(_Wheel o) => o.hsv != hsv;
-}
-
-void _modeIcon(Canvas c, Offset m, int mode, bool on, Look look) {
-  final col = on ? Colors.white : look.textDim;
-  switch (mode) {
-    case 0:
-      for (var k = 0; k < 12; k++) {
-        final a0 = k / 12 * 2 * math.pi, a1 = (k + 1) / 12 * 2 * math.pi;
-        c.drawPath(Path()..addPolygon([m, m + Offset(math.cos(a0), -math.sin(a0)) * 7, m + Offset(math.cos(a1), -math.sin(a1)) * 7], true), Paint()..color = _to(hsvToRgb(k / 12, 0.8, 1)));
-      }
-    case 1:
-      for (final (i, x) in [0.3, 0.7, 0.45].indexed) {
-        final y = m.dy - 4 + i * 4;
-        c.drawLine(Offset(m.dx - 7, y), Offset(m.dx + 7, y), Paint()
-          ..color = col
-          ..strokeWidth = 1.2);
-        c.drawCircle(Offset(m.dx - 7 + 14 * x, y), 1.8, Paint()..color = col);
-      }
-    default:
-      for (var i = 0; i < 3; i++) {
-        for (var j = 0; j < 3; j++) {
-          c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(m.dx - 6 + j * 4.5, m.dy - 6 + i * 4.5, 3.4, 3.4), const Radius.circular(0.6)), Paint()..color = col);
-        }
-      }
-  }
-}
-
-/// Apple's eyedropper (colors.rs draw_eyedropper).
-void _eyedropper(Canvas c, Rect r, Color col) {
-  final s = math.min(r.width, r.height);
-  Offset at(double x, double y) => Offset(r.center.dx + (x - 0.5) * s, r.center.dy + (y - 0.5) * s);
-  final thin = Paint()
-    ..color = col
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = math.max(s * 0.08, 1.2);
-  c.drawLine(at(0.08, 0.92), at(0.2, 0.8), thin);
-  final a = at(0.2, 0.8), b = at(0.55, 0.45);
-  final n = const Offset(1, 1) / math.sqrt2 * (s * 0.07);
-  c.drawPath(Path()..addPolygon([a - n, b - n, b + n, a + n], true), thin);
-  final mm = const Offset(1, 1) / math.sqrt2 * (s * 0.16);
-  c.drawLine(at(0.57, 0.43) - mm, at(0.57, 0.43) + mm, Paint()
-    ..color = col
-    ..strokeWidth = math.max(s * 0.12, 1.8));
-  final w = s * 0.12;
-  c.drawLine(at(0.66, 0.34), at(0.8, 0.2), Paint()
-    ..color = col
-    ..strokeWidth = w * 2);
-  c.drawCircle(at(0.8, 0.2), w, Paint()..color = col);
 }
 
 /// The Colors window (no egui title bar: its own 30-point header, "Colors" and ×, a line the

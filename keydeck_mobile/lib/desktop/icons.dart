@@ -1,9 +1,15 @@
 // The desktop's toolbar / inspector / menu icons, drawn as it draws them: a Dart port of
-// keynote-linux/crates/kn-ui/src/icons.rs (vector strokes on a 24-unit grid, after Keynote
-// 15.4's symbols). Keep the two in step: same shapes, same numbers.
+// keynote-linux/crates/kn-ui/src/icons.rs. Most come from the suite's icon font, Bramble Icons
+// (assets/fonts/BrambleIcons.ttf, the same glyph for the same button in every app:
+// bramble_glyphs.dart), drawn at one size, centred on their ink and put on the pixel grid; the
+// vector strokes on a 24-unit grid (after Keynote 15.4's symbols) draw the rest. Keep the two in
+// step: same shapes, same numbers.
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+
+import 'bramble_glyphs.dart';
 
 enum DIcon {
   projector, menu, undo, redo, sidebar, play, addSlide, table, chart, text, shape, media, comment,
@@ -13,6 +19,62 @@ enum DIcon {
   rehearse, layouts, skip, record, group, ungroup, bigger, smaller, superscript, subscript,
   outdent, indent, connect, copyStyle, pasteStyle, guides, mask, removeBg, lock, unlock, fonts,
   link, overflow,
+  // buttons that had borrowed another's icon (Insert and Add Page drew Add Slide's, …)
+  insert, insertText,
+  // the Format panels' icons (one per role in all the apps; drawn with drawPanelIcon)
+  bold, italic, underline, strike, fontGear, plus, minus, check, close, alignLeft, alignCenter,
+  alignRight, alignJustify, alignAuto, vTop, vMiddle, vBottom, listStyle, fileMissing, replace,
+  autoCrop, caretLeft, caretRight, borderAll, borderInside, borderOutside, borderLeft,
+  borderCenter, borderRight, borderTop, borderMiddle, borderBottom, reverse, rotateCw, rotateCcw,
+  arrowRight, arrowLeft, arrowDown, arrowUp, arrowDownRight, arrowDownLeft, arrowUpRight,
+  arrowUpLeft, eyedropper, colorSliders, colorPalettes, addPage, category, pivot, organize,
+  trackChanges, wordCount, objectList,
+}
+
+/// The size Format panel icons are drawn at (icons.rs PANEL: their em; the ink about 16 points
+/// across). The touch inspector's are a little larger, as its controls are.
+const kPanelIcon = 20.0, kPanelIconTouch = 22.0;
+
+/// A Format panel icon centred in `cell` (a segment, a button), as icons.rs `panel`.
+void drawPanelIcon(Canvas c, Rect cell, DIcon icon, Color color, {double size = kPanelIcon}) =>
+    drawIcon(c, Rect.fromCenter(center: cell.center, width: size, height: size), icon, color);
+
+/// The icon's Bramble Icons entry (its character, ink box and nudge), if the font has one.
+(int, double, double, double, double, double, double)? brambleGlyph(DIcon icon) =>
+    brambleGlyphs[icon.name[0].toUpperCase() + icon.name.substring(1)];
+
+/// Laid-out glyphs, by character, size and colour (a toolbar draws the same few every frame).
+final _glyphCache = <(int, double, int), TextPainter>{};
+
+/// Draws the icon's glyph from the icon font in `r` as icons.rs draws it (as Post draws the
+/// same font): one size for every icon (the font's 24-unit grid on `r`), a whole number of
+/// pixels, centred on the icon's own ink (and nudged where its weight sits off centre), put on
+/// the pixel grid so it stays sharp. False when the font has no glyph for it.
+bool drawGlyph(Canvas c, Rect r, DIcon icon, Color color) {
+  final g = brambleGlyph(icon);
+  if (g == null) return false;
+  final (cp, l, t, rt, b, ox, oy) = g;
+  final views = ui.PlatformDispatcher.instance.views;
+  final ppp = views.isEmpty ? 1.0 : views.first.devicePixelRatio;
+  final size = math.max(1.0, (r.width * ppp).round() / ppp);
+  final key = (cp, size, color.toARGB32());
+  var tp = _glyphCache[key];
+  if (tp == null) {
+    if (_glyphCache.length > 400) _glyphCache.clear();
+    tp = TextPainter(
+      text: TextSpan(text: String.fromCharCode(cp), style: TextStyle(fontFamily: brambleFamily, fontSize: size, height: 1, color: color, leadingDistribution: TextLeadingDistribution.even)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    _glyphCache[key] = tp;
+  }
+  // the ink's centre from the painter's origin: its box from the baseline (the font's ascent
+  // below the line's top)
+  final base = tp.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+  final ink = Offset((l + rt) / 2 * size, base + ((t + b) / 2 - brambleAscent) * size);
+  var at = r.center - ink + Offset(ox, oy) * size / 24;
+  at = Offset((at.dx * ppp).round() / ppp, (at.dy * ppp).round() / ppp);
+  tp.paint(c, at);
+  return true;
 }
 
 /// The icon in a square of `size`, in `color` (the desktop's icons::draw).
@@ -41,6 +103,26 @@ class _IconPainter extends CustomPainter {
 const _pi = math.pi;
 
 void drawIcon(Canvas c, Rect r, DIcon icon, Color color) {
+  switch (icon) {
+    case DIcon.palette:
+      return _colorWheel(c, r);
+    case DIcon.colorSliders:
+      return _colorSliders(c, r);
+    case DIcon.colorPalettes:
+      return _colorPalettes(c, r);
+    default:
+      break;
+  }
+  if (drawGlyph(c, r, icon, color)) return;
+  // (no glyph: the strokes of the icon it stands in for)
+  icon = switch (icon) {
+    DIcon.insert || DIcon.insertText || DIcon.addPage => DIcon.addSlide,
+    DIcon.category || DIcon.wordCount || DIcon.objectList => DIcon.list,
+    DIcon.pivot => DIcon.table,
+    DIcon.organize => DIcon.sliders,
+    DIcon.trackChanges => DIcon.comment,
+    _ => icon,
+  };
   final k = r.width / 24;
   final sw = math.max(1.6 * k, 1.2);
   Offset p(double x, double y) => Offset(r.left + x / 24 * r.width, r.top + y / 24 * r.height);
@@ -329,11 +411,80 @@ void drawIcon(Canvas c, Rect r, DIcon icon, Color color) {
       circleFilled(9.5, 10, 1);
       circleFilled(14.5, 10, 1);
       polyline(arc(12, 12.5, 3.5, 0.3, _pi - 0.3), s);
+    case DIcon.bold || DIcon.underline || DIcon.strike:
+      // the drawn letters (B I U S are letters, not glyphs), 15 points in a 20-point box
+      final px = 15 * r.width / kPanelIcon;
+      final tp = TextPainter(
+        text: TextSpan(text: switch (icon) { DIcon.bold => 'B', DIcon.underline => 'U', _ => 'S' }, style: TextStyle(fontFamily: 'Carlito', fontSize: px, fontWeight: icon == DIcon.bold ? FontWeight.w700 : FontWeight.w400, color: color)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final pos = r.center - Offset(tp.width / 2, tp.height / 2);
+      tp.paint(c, pos);
+      final ln = Paint()
+        ..strokeWidth = 1.2
+        ..color = color;
+      if (icon == DIcon.underline) c.drawLine(Offset(pos.dx, pos.dy + tp.height - 2), Offset(pos.dx + tp.width, pos.dy + tp.height - 2), ln);
+      if (icon == DIcon.strike) c.drawLine(Offset(pos.dx - 1, r.center.dy), Offset(pos.dx + tp.width + 1, r.center.dy), ln);
+    case DIcon.italic:
+      // a slanted I
+      final q = r.width / kPanelIcon;
+      c.drawLine(r.center + Offset(2.5 * q, -6 * q), r.center + Offset(-2.5 * q, 6 * q), Paint()
+        ..strokeWidth = 1.4
+        ..color = color);
+    default:
+      // (the font draws the rest)
+      break;
   }
 }
 
-/// Letters' own toolbar glyphs (pg-app/src/tbicons.rs): Insert and Shape; false for others.
+/// Colors' icon: a colour wheel, white at the centre (the Mac's), as wide as the font's round
+/// icons.
+void _colorWheel(Canvas c, Rect r) {
+  final ctr = r.center;
+  final rad = r.width * 9 / 24;
+  const n = 48;
+  final pos = <Offset>[ctr], cols = <Color>[const Color(0xFFFFFFFF)];
+  final idx = <int>[];
+  for (var i = 0; i <= n; i++) {
+    final a = i / n * 2 * math.pi;
+    pos.add(ctr + Offset(math.cos(a), math.sin(a)) * rad);
+    cols.add(HSVColor.fromAHSV(1, i / n * 360 % 360, 0.85, 1).toColor());
+    if (i > 0) idx.addAll([0, i, i + 1]);
+  }
+  c.drawVertices(ui.Vertices(ui.VertexMode.triangles, pos, colors: cols, indices: idx), BlendMode.dst, Paint());
+}
+
+/// Color Sliders: three bars in red, green and blue, each with a white knob (the Mac's).
+void _colorSliders(Canvas c, Rect r) {
+  final k = r.width / 24;
+  const cols = [Color(0xFFFF3B30), Color(0xFF34C759), Color(0xFF0A84FF)];
+  for (var i = 0; i < 3; i++) {
+    final y = r.top + (6 + 6 * i) * k;
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTRB(r.left + 3 * k, y - 1.75 * k, r.right - 3 * k, y + 1.75 * k), Radius.circular(1.75 * k)), Paint()..color = cols[i]);
+    final kx = r.left + const [15.0, 9.0, 13.0][i] * k;
+    c.drawCircle(Offset(kx, y), 2.4 * k, Paint()..color = const Color(0xFFFFFFFF));
+    c.drawCircle(Offset(kx, y), 2.4 * k, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8 * k
+      ..color = const Color.fromARGB(90, 0, 0, 0));
+  }
+}
+
+/// Color Palettes: four squares, filled red, green, yellow and blue (the Mac's).
+void _colorPalettes(Canvas c, Rect r) {
+  final k = r.width / 24;
+  const cols = [Color(0xFFFF3B30), Color(0xFF34C759), Color(0xFFFFCC00), Color(0xFF0A84FF)];
+  for (var i = 0; i < 4; i++) {
+    final cx = i.isEven ? 7.5 : 16.5, cy = i < 2 ? 7.5 : 16.5;
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(r.left + cx * k, r.top + cy * k), width: 7.5 * k, height: 7.5 * k), Radius.circular(1.5 * k)), Paint()..color = cols[i]);
+  }
+}
+
+/// Letters' own toolbar glyphs (pg-app/src/tbicons.rs): Insert and Shape; false for others. As
+/// on the desktop they only stand in for the icon font, which has an icon for each (bundled:
+/// these draw nothing then).
 bool drawToolbarGlyph(Canvas c, Rect r, String id, Color col) {
+  if (brambleGlyphs.isNotEmpty) return false;
   final s = r.width;
   final w = math.max(s * 0.075, 1.3);
   final st = Paint()

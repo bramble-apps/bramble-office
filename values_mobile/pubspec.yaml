@@ -103,3 +103,8 @@ flutter:
     - family: DejaVuSans
       fonts:
         - asset: assets/fonts/DejaVuSans.ttf
+    # the suite's icon font, as the desktop's kn-ui bundles it (Phosphor and Tabler, MIT:
+    # assets/fonts/BrambleIcons-LICENSE-*.txt; tool/bramble_glyphs.py)
+    - family: BrambleIcons
+      fonts:
+        - asset: assets/fonts/BrambleIcons.ttf
