@@ -2511,13 +2511,15 @@ class _InspectorSheetState extends State<InspectorSheet> with SingleTickerProvid
             onVerticalDragEnd: _dragEnd,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               // the grabber, and the ✕ at the right (Pages on iPhone: a round button)
+              // (the ✕ as far from the sheet's top as from its side: 12, its touch room round it, and
+              // a little room under it before the content)
               SizedBox(
-                height: 40,
+                height: 50,
                 child: Stack(children: [
-                  Align(alignment: const Alignment(0, -0.55), child: Container(width: 36, height: 5, decoration: BoxDecoration(color: look.weakText, borderRadius: BorderRadius.circular(2.5)))),
+                  Positioned(left: 0, right: 0, top: 7, child: Center(child: Container(width: 36, height: 5, decoration: BoxDecoration(color: look.weakText, borderRadius: BorderRadius.circular(2.5))))),
                   Positioned(
                     right: 10,
-                    top: 6,
+                    top: 10,
                     child: Semantics(
                       button: true,
                       label: 'Close',

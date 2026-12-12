@@ -147,8 +147,8 @@ class _RenderFitOrSheet extends RenderProxyBox {
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) => !_over && super.hitTestChildren(result, position: position);
 }
 
-/// A window's content in a sheet: its title and a close button over it, the content scrolling
-/// both ways when it's bigger than the sheet.
+/// A window's content in a sheet: its title over it (the sheet's own ✕ closes it), the content
+/// scrolling both ways when it's bigger than the sheet.
 class _SheetWindow extends StatelessWidget {
   const _SheetWindow({required this.title, required this.onClose, required this.child});
   final String title;
@@ -162,10 +162,6 @@ class _SheetWindow extends StatelessWidget {
         height: 44,
         child: Row(children: [
           Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(20, look.text, bold: true))),
-          GestureDetector(
-            onTap: onClose,
-            child: Container(width: 36, height: 36, decoration: BoxDecoration(color: touchFill(look), shape: BoxShape.circle), child: Icon(Icons.close_rounded, size: 22, color: look.text)),
-          ),
         ]),
       ),
       const SizedBox(height: 8),
@@ -795,11 +791,8 @@ class _SettingsBodyState extends State<_SettingsBody> {
           SizedBox(
             height: 44,
             child: Row(children: [
+              // (the sheet's own ✕ closes it)
               Expanded(child: Text('Settings', style: Look.font(20, look.text, bold: true))),
-              GestureDetector(
-                onTap: () => widget.set('close', null),
-                child: Container(width: 36, height: 36, decoration: BoxDecoration(color: touchFill(look), shape: BoxShape.circle), child: Icon(Icons.close_rounded, size: 22, color: look.text)),
-              ),
             ]),
           ),
         if (widget.sheet) const SizedBox(height: 8),
