@@ -63,9 +63,14 @@ pub fn bullets_section(app: &mut App, ui: &mut egui::Ui, t: &Target) {
     // the list style button and its List Styles popover (shown whether or not the section is open)
     let mut pick: Option<Option<ObjId>> = None;
     let markers: Vec<(ObjId, String, String)> = lists.iter().map(|(id, n)| (*id, n.clone(), app.doc().map(|d| pg_core::edit::list_marker(d, *id)).unwrap_or_default())).collect();
-    ui.horizontal(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let b = ui.add(egui::Button::new(RichText::new(format!("{name}  ⌄"))).min_size(vec2(150.0, 24.0)));
+    // the list style pop-up sits on the heading's line at its right, half the pane wide (Pages')
+    let head_bottom = ui.min_rect().max.y;
+    let full = ui.max_rect();
+    let bw = (full.width() / 2.0).round();
+    let slot = Rect::from_center_size(egui::pos2(full.max.x - bw / 2.0, head_bottom - 14.0), vec2(bw, kn_ui::theme::CONTROL_H));
+    {
+        {
+            let b = ui.put(slot, egui::Button::new(RichText::new(format!("{name}  ⌄"))));
             egui::Popup::from_toggle_button_response(&b).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                 ui.set_min_width(230.0);
                 ui.vertical_centered(|ui| ui.label(theme::bold("List Styles")));
@@ -89,8 +94,8 @@ pub fn bullets_section(app: &mut App, ui: &mut egui::Ui, t: &Target) {
                     }
                 }
             });
-        });
-    });
+        }
+    }
     if let Some(l) = pick {
         let st = t.storage;
         app.edit("List", |d, h| pg_core::edit::set_list_style(d, h, st, t.a, t.b, l));
@@ -105,8 +110,8 @@ pub fn bullets_section(app: &mut App, ui: &mut egui::Ui, t: &Target) {
     let Some(list) = list else {
         let kinds = [(0u64, "No Bullet"), (2, "Text Bullet"), (1, "Image Bullet"), (3, "Numbers")];
         let mut start: Option<u64> = None;
-        row(ui, "", |ui| {
-            theme::combo("list-kind").selected_text("No Bullet").width(150.0).show_ui(ui, |ui| {
+        ui.horizontal(|ui| {
+            theme::combo("list-kind").selected_text("No Bullet").width(ui.available_width()).show_ui(ui, |ui| {
                 for (k, n) in kinds {
                     if ui.selectable_label(k == 0, n).clicked() && k != 0 {
                         start = Some(k);
@@ -144,8 +149,8 @@ pub fn bullets_section(app: &mut App, ui: &mut egui::Ui, t: &Target) {
     let mut next = cur.clone();
     let kinds = [(0u64, "No Bullet"), (2, "Text Bullet"), (1, "Image Bullet"), (3, "Numbers")];
     let kind_name = kinds.iter().find(|k| k.0 == cur.kind).map(|k| k.1).unwrap_or("No Bullet");
-    row(ui, "", |ui| {
-        theme::combo("list-kind").selected_text(kind_name).width(150.0).show_ui(ui, |ui| {
+    ui.horizontal(|ui| {
+        theme::combo("list-kind").selected_text(kind_name).width(ui.available_width()).show_ui(ui, |ui| {
             for (k, n) in kinds {
                 if ui.selectable_label(k == cur.kind, n).clicked() {
                     next.kind = k;

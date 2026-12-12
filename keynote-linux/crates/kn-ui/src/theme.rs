@@ -815,8 +815,9 @@ pub fn seg_cell(p: &egui::Painter, r: egui::Rect, radius: f32, on: bool, prev_on
         p.rect_filled(r, CornerRadius { nw: l, sw: l, ne: rt, se: rt }, ACCENT());
         if prev_on {
             let ppp = p.ctx().pixels_per_point();
-            let x = (r.min.x * ppp).round() / ppp;
-            p.line_segment([egui::pos2(x, r.min.y), egui::pos2(x, r.max.y)], Stroke::new(1.0, Color32::WHITE));
+            // one screen pixel, half see-through (the Mac's hairline)
+            let x = ((r.min.x * ppp).floor() + 0.5) / ppp;
+            p.line_segment([egui::pos2(x, r.min.y), egui::pos2(x, r.max.y)], Stroke::new(1.0 / ppp, Color32::from_white_alpha(120)));
         }
     } else if hovered {
         p.rect_filled(r, rr, hover);
