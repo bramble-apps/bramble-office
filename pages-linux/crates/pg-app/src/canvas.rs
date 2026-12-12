@@ -1470,7 +1470,7 @@ impl Mark {
 }
 
 /// Where a mark is underlined (an insertion: under the word before it).
-fn mark_rects(l: &Layout, m: &Mark) -> Vec<(usize, Rect)> {
+pub(crate) fn mark_rects(l: &Layout, m: &Mark) -> Vec<(usize, Rect)> {
     if m.b > m.a {
         return range_rects(l, m.a, m.b);
     }
@@ -1529,7 +1529,7 @@ fn draw_marks(app: &mut App, l: &Layout, painter: &egui::Painter, pi: usize, car
 }
 
 /// Readability's tint for a kind on the page: light pastels, painted under the text.
-fn fill_of(kind: &str) -> egui::Color32 {
+pub(crate) fn fill_of(kind: &str) -> egui::Color32 {
     let (r, g, b) = match kind {
         "Hard" => (0xfa, 0xe0, 0x5a),
         "VeryHard" => (0xf8, 0x9a, 0x9a),

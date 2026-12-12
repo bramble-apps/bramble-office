@@ -52,6 +52,16 @@ pub struct Spelling {
     pub writing: usize,
     /// Paragraphs Harper is still reading.
     pub pending: usize,
+    /// Made for the Problems pane (the Flutter front end's inspector), not Edit > Spelling and
+    /// Grammar's window: it goes when the pane closes, and the window doesn't show it.
+    pub pane: bool,
+}
+
+impl Spelling {
+    /// The Problems pane's list (the Flutter front end's inspector).
+    pub fn for_pane() -> Spelling {
+        Spelling { pane: true, ..Default::default() }
+    }
 }
 
 thread_local! {
@@ -211,7 +221,7 @@ fn after(para: &str, b: usize) -> String {
 }
 
 /// Makes the list again when the text, Harper's answers or the learned words changed.
-fn refresh(app: &mut App) {
+pub(crate) fn refresh(app: &mut App) {
     let made = (app.version, crate::grammar::generation(), kn_ui::spell::words_version(), app.settings.grammar, readability_open(app), app.settings.readability_hidden.clone());
     if app.spelling.as_ref().is_none_or(|s| s.made == made) {
         return;
@@ -237,7 +247,7 @@ fn refresh(app: &mut App) {
 }
 
 /// The current issue's fields for the Flutter dialog.
-fn describe(sp: &mut Spelling) {
+pub(crate) fn describe(sp: &mut Spelling) {
     match sp.list.get(sp.cur) {
         Some(f) => {
             sp.at = Some((f.a, f.b));
@@ -256,7 +266,7 @@ fn describe(sp: &mut Spelling) {
 }
 
 /// Selects the current issue in the text.
-fn select(app: &mut App) {
+pub(crate) fn select(app: &mut App) {
     let Some((a, b)) = app.spelling.as_ref().and_then(|s| s.at) else { return };
     let Some(st) = app.wb.as_ref().and_then(|w| w.body_storage()) else { return };
     crate::canvas::deselect_objects(app);
@@ -361,7 +371,7 @@ pub fn ignore_rule(app: &mut App) {
 }
 
 /// The list is made again next time.
-fn force(app: &mut App) {
+pub(crate) fn force(app: &mut App) {
     if let Some(s) = app.spelling.as_mut() {
         s.made.0 = u64::MAX;
     }
@@ -400,7 +410,8 @@ pub fn check_now(app: &mut App) {
 
 /// Each frame (desktop): the list goes with the pane.
 pub fn tick(app: &mut App) {
-    if !app.flutter && app.spelling.is_some() && !pane_open(app) {
+    // (the Flutter front end: only the pane's own list; Edit's window keeps its own)
+    if (!app.flutter || app.spelling.as_ref().is_some_and(|s| s.pane)) && app.spelling.is_some() && !pane_open(app) {
         app.spelling = None;
     }
 }

@@ -33,7 +33,7 @@ pub fn state(app: &App) -> Value {
     if app.go_to.is_some() {
         out.push(json!({"id": "goTo", "title": "Go to Page", "pages": app.page_count()}));
     }
-    if let Some(sp) = &app.spelling {
+    if let Some(sp) = app.spelling.as_ref().filter(|s| !s.pane) {
         let no_dicts = kn_ui::spell::dicts().is_some_and(|d| d.is_empty());
         out.push(json!({"id": "spelling", "title": "Spelling and Grammar", "done": sp.done, "noDicts": no_dicts, "word": sp.word, "guesses": sp.guesses, "pick": sp.pick}));
     }

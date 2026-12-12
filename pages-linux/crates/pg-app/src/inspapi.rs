@@ -27,6 +27,10 @@ fn num(v: &Value) -> f32 {
 
 /// Which pane the inspector shows, and its values.
 pub fn state(app: &mut App) -> Value {
+    // Format > Review: the Problems pane (grammarapi "problems" has its contents)
+    if app.insp_mode == InspMode::Problems {
+        return json!({ "pane": "problems", "tabs": ["Text", "Review"], "tab": 1 });
+    }
     if app.insp_mode == InspMode::Document {
         return document_state(app);
     }
@@ -37,7 +41,7 @@ pub fn state(app: &mut App) -> Value {
         if let Some(Owner::Drawable(id)) = app.cursor.map(|c| c.owner) {
             return object_state(app, id, true);
         }
-        return json!({ "pane": "text", "tabs": ["Text"], "tab": 0, "text": text_state(app) });
+        return json!({ "pane": "text", "tabs": ["Text", "Review"], "tab": 0, "text": text_state(app) });
     }
     if let Some(id) = app.canvas.obj {
         return object_state(app, id, false);
@@ -59,6 +63,8 @@ pub fn set(app: &mut App, key: &str, v: &Value) {
         "table" => set_table(app, k, v),
         "media" => set_media(app, k, v),
         "cell" => set_cell(app, k, v),
+        // Format's Text / Review tabs (body text)
+        "insp" if k == "tab" => crate::grammarapi::insp_tab(app, v.as_u64().unwrap_or(0) as usize),
         _ => {}
     }
 }

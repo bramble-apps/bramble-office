@@ -235,7 +235,7 @@ pub fn card_content(pop: &Pop) -> (&'static str, String, String, Vec<(String, St
 }
 
 /// What a Readability kind is (the card's ⓘ).
-fn info_of(kind: &str) -> &'static str {
+pub(crate) fn info_of(kind: &str) -> &'static str {
     match kind {
         "VeryHard" => "Very hard to read: a sentence of 14 words or more at reading grade 14 or higher. Readers lose the thread; split it or cut what isn’t needed.",
         "Hard" => "Hard to read: a sentence of 14 words or more at reading grade 10 to 13. Shorten it or split it.",
@@ -496,7 +496,7 @@ pub fn settings_tab(ui: &mut egui::Ui, s: &mut crate::settings::Settings) {
     });
 }
 
-fn set(rules: &mut std::collections::BTreeMap<String, bool>, r: &grammar::Rule, v: bool) {
+pub(crate) fn set(rules: &mut std::collections::BTreeMap<String, bool>, r: &grammar::Rule, v: bool) {
     if v == r.default {
         rules.remove(&r.name);
     } else {

@@ -17,6 +17,7 @@ import '../engine.dart';
 import '../sync.dart';
 import 'colors.dart';
 import 'glide.dart';
+import 'grammar.dart' show GrammarSettings;
 import 'hub.dart';
 import 'icons.dart';
 import 'inspector.dart' show InspectorSheet;
@@ -147,8 +148,8 @@ class _RenderFitOrSheet extends RenderProxyBox {
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) => !_over && super.hitTestChildren(result, position: position);
 }
 
-/// A window's content in a sheet: its title and a close button over it, the content scrolling
-/// both ways when it's bigger than the sheet.
+/// A window's content in a sheet: its title over it (the sheet's own ✕ closes it), the content
+/// scrolling both ways when it's bigger than the sheet.
 class _SheetWindow extends StatelessWidget {
   const _SheetWindow({required this.title, required this.onClose, required this.child});
   final String title;
@@ -162,10 +163,6 @@ class _SheetWindow extends StatelessWidget {
         height: 44,
         child: Row(children: [
           Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(20, look.text, bold: true))),
-          GestureDetector(
-            onTap: onClose,
-            child: Container(width: 36, height: 36, decoration: BoxDecoration(color: touchFill(look), shape: BoxShape.circle), child: Icon(Icons.close_rounded, size: 22, color: look.text)),
-          ),
         ]),
       ),
       const SizedBox(height: 8),
@@ -393,7 +390,7 @@ class _WindowsState extends State<Windows> {
                 onClose: () => _press(w['id'] as String, 'close'),
                 child: w['id'] == 'hub'
                     ? ContentHub(w: w as Map<String, dynamic>, sheet: true, set: (k, [v]) => _press('hub', k, v))
-                    : TouchScope(child: _SettingsBody(w: w as Map<String, dynamic>, sheet: true, sync: widget.sync, set: (k, v) => _press('settings', k, v))),
+                    : TouchScope(child: _SettingsBody(w: w as Map<String, dynamic>, sheet: true, sync: widget.sync, engine: widget.engine, set: (k, v) => _press('settings', k, v))),
               ),
             )
           else
@@ -439,7 +436,7 @@ class _WindowsState extends State<Windows> {
       'password' => _PasswordBody(key: const ValueKey('password'), w: w, press: (b, [v = const {}]) => _press(id, b, v)),
       'setPassword' => _SetPasswordBody(key: const ValueKey('setPassword'), w: w, press: (b, [v = const {}]) => _press(id, b, v)),
       'about' => _AboutBody(w: w),
-      'settings' => TouchScope(child: _SettingsBody(w: w, sync: widget.sync, set: (k, v) => _press(id, k, v))),
+      'settings' => TouchScope(child: _SettingsBody(w: w, sync: widget.sync, engine: widget.engine, set: (k, v) => _press(id, k, v))),
       'spelling' => _SpellingBody(w: w, set: (k, [v]) => _press(id, k, v)),
       'versions' => _VersionsBody(w: w, set: (k, [v]) => _press(id, k, v)),
       'fonts' => _FontsBody(w: w, set: (k, [v]) => _press(id, k, v)),
@@ -576,10 +573,14 @@ class _Selectable extends StatelessWidget {
   }
 }
 
-/// Letters > Settings…: General / Rulers / Auto-Correction / Sync (sync.dart), each a two-column grid (16 by 8).
+/// Letters > Settings…: General / Rulers / Auto-Correction / Grammar (grammar.dart) / Sync
+/// (sync.dart), each a two-column grid (16 by 8).
 class _SettingsBody extends StatefulWidget {
-  const _SettingsBody({required this.w, required this.set, this.sheet = false, this.sync});
+  const _SettingsBody({required this.w, required this.set, this.sheet = false, this.sync, this.engine});
   final Map<String, dynamic> w;
+
+  /// The engine, for the Grammar tab (Harper's rules: lt_grammar).
+  final Engine? engine;
 
   /// The Sync tab's account and syncs (no tab without one).
   final SyncRunner? sync;
@@ -615,12 +616,13 @@ class _SettingsBodyState extends State<_SettingsBody> {
         : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [for (final (i, k) in kids.indexed) ...[if (i > 0) const SizedBox(height: 6), k]]);
     final rows = <(String, Widget)>[];
     // (the Sync tab: only with an account to show)
-    final tabs = ['General', 'Rulers', 'Auto-Correction', 'Shortcuts', if (widget.sync != null) 'Sync'];
+    final tabs = ['General', 'Rulers', 'Auto-Correction', if (widget.engine != null) 'Grammar', 'Shortcuts', if (widget.sync != null) 'Sync'];
     if (_tab >= tabs.length) _tab = 0;
     final syncTab = tabs[_tab] == 'Sync';
+    final grammarTab = tabs[_tab] == 'Grammar';
     final keysTab = tabs[_tab] == 'Shortcuts';
-    switch (_tab) {
-      case 0:
+    switch (tabs[_tab]) {
+      case 'General':
         final themes = [for (final t in w['themes'] as List) t as Map<String, dynamic>];
         rows.addAll([
           ('Appearance:', TouchScope.of(context) ? col([_Radio(!b('dark'), 'Light', () => widget.set('dark', false)), _Radio(b('dark'), 'Dark', () => widget.set('dark', true))]) : Row(children: [_Radio(!b('dark'), 'Light', () => widget.set('dark', false)), const SizedBox(width: 8), _Radio(b('dark'), 'Dark', () => widget.set('dark', true))])),
@@ -732,7 +734,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
           ),
           ('Author:', Align(alignment: Alignment.centerLeft, child: DTextField(controller: _author, width: 240, hint: 'Name shown on comments', onChanged: (t) => widget.set('author', t)))),
         ]);
-      case 1:
+      case 'Rulers':
         const names = ['Centimeters', 'Inches', 'Points', 'Millimeters'];
         rows.addAll([
           (
@@ -754,7 +756,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
             ]),
           ),
         ]);
-      case 2:
+      case 'Auto-Correction':
         rows.addAll([
           (
             'Formatting:',
@@ -791,11 +793,8 @@ class _SettingsBodyState extends State<_SettingsBody> {
           SizedBox(
             height: 44,
             child: Row(children: [
+              // (the sheet's own ✕ closes it)
               Expanded(child: Text('Settings', style: Look.font(20, look.text, bold: true))),
-              GestureDetector(
-                onTap: () => widget.set('close', null),
-                child: Container(width: 36, height: 36, decoration: BoxDecoration(color: touchFill(look), shape: BoxShape.circle), child: Icon(Icons.close_rounded, size: 22, color: look.text)),
-              ),
             ]),
           ),
         if (widget.sheet) const SizedBox(height: 8),
@@ -807,9 +806,11 @@ class _SettingsBodyState extends State<_SettingsBody> {
           child: SingleChildScrollView(
             child: syncTab
                 ? SyncSection(sync: widget.sync!)
-                : keysTab
-                    ? ShortcutsSection(keys: (w['keys'] as Map?)?.cast<String, dynamic>() ?? const {}, act: (c) => widget.set('keys', c))
-                    : EguiColumn(children: kids),
+                : grammarTab
+                    ? GrammarSettings(engine: widget.engine!)
+                    : keysTab
+                        ? ShortcutsSection(keys: (w['keys'] as Map?)?.cast<String, dynamic>() ?? const {}, act: (c) => widget.set('keys', c))
+                        : EguiColumn(children: kids),
           ),
         ),
       ]);
@@ -835,6 +836,8 @@ class _SettingsBodyState extends State<_SettingsBody> {
           SyncSection(sync: widget.sync!)
         else if (keysTab)
           ShortcutsSection(keys: (w['keys'] as Map?)?.cast<String, dynamic>() ?? const {}, act: (c) => widget.set('keys', c))
+        else if (grammarTab)
+          ConstrainedBox(constraints: const BoxConstraints(maxHeight: 520), child: SingleChildScrollView(child: TouchScope(child: GrammarSettings(engine: widget.engine!))))
         else
         Table(
           columnWidths: const {0: IntrinsicColumnWidth(), 1: FlexColumnWidth()},
