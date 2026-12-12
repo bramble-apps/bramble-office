@@ -1,6 +1,7 @@
 //! Keynote for Linux — application entry point.
 
 mod app;
+mod recovery;
 use kn_ui::{glass, icons, snap, theme, winframe};
 mod welcome;
 mod pptx_text;

@@ -80,7 +80,7 @@ pub struct App {
     /// NM_SCRIPT: synthetic input for automated checks, one batch of events per frame.
     script: std::collections::VecDeque<Vec<egui::Event>>,
     /// Started for an automated check (NM_SNAP): never ask before closing.
-    automated: bool,
+    pub(crate) automated: bool,
     /// Edit > Find: the query, the matches (sheet, table, shown row, column) and the current one.
     pub find: Option<(String, Vec<(usize, ObjId, u32, u32)>, usize)>,
     /// Find & Replace: the replacement text (None: the bar shows Find only).
@@ -118,6 +118,8 @@ pub struct App {
     pub default_textbox: Option<(nm_core::kn_format::KeyFile, ObjId)>,
     /// File > New's template chooser and Save as Template….
     pub templates: crate::templates::Templates,
+    /// Crash protection (recovery.rs).
+    pub(crate) recovery: crate::recovery::State,
     /// File > Advanced > Language & Region…: (language, region) being chosen.
     pub language_edit: Option<(String, String)>,
     /// File > Print…'s Print Setup window.
@@ -238,6 +240,7 @@ impl App {
 
     /// The app on `ctx` (the desktop window's, or a context no pass ever runs on: ffi.rs).
     pub fn with_ctx(ctx: &egui::Context, file: Option<PathBuf>) -> App {
+        let files_given = file.is_some();
         // Keydeck's look and settings (colour theme, appearance, glass)
         let look = crate::look::Look::load();
         // (the custom theme this app used last, before the look is applied)
@@ -287,6 +290,7 @@ impl App {
             pen_width: 2.0,
             default_textbox: None,
             templates: Default::default(),
+            recovery: Default::default(),
             language_edit: None,
             print_setup_open: false,
             equation: Default::default(),
@@ -384,6 +388,8 @@ impl App {
                 _ => InspTab::Table,
             };
         }
+        // a spreadsheet a Values that didn't close (a crash) left unsaved: open again
+        crate::recovery::restore(&mut app, files_given);
         app
     }
 
@@ -604,6 +610,7 @@ impl App {
             }
             match wb.doc.save_as(&path) {
                 Ok(()) => {
+                    crate::recovery::saved(self);
                     self.remember(&path);
                     self.notify(format!("Saved {}", path.display()));
                 }
@@ -800,6 +807,7 @@ impl App {
         let Some(wb) = &mut self.wb else { return };
         match wb.doc.save_as(path) {
             Ok(()) => {
+                crate::recovery::saved(self);
                 self.excel = None;
                 self.untitled_name = None;
                 self.remember(path);
@@ -823,6 +831,7 @@ impl App {
         match nm_core::xlsx::write_xlsx_full(wb, path, compat, &extras) {
             Ok(_) => {
                 wb.doc.dirty = false;
+                kn_ui::recovery::discard("values", wb.doc.session);
                 self.excel = Some(ExcelMode { path: path.to_path_buf(), compat, extras, by_sheet });
                 self.untitled_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
                 self.remember(path);
@@ -2536,6 +2545,10 @@ impl App {
 
 
 impl eframe::App for App {
+    fn on_exit(&mut self) {
+        crate::recovery::on_exit(self);
+    }
+
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         // fingers: one scrolls the sheet, a hold is a right click (the iPad's way)
         kn_ui::touch::raw_input(ctx, raw);
@@ -2656,7 +2669,15 @@ impl eframe::App for App {
             let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
             kn_ui::winframe::paint_shadow(&ctx, inner, self.corner, focused, dark);
         }
-        ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| self.frame(ui));
+        // (an error inside the frame doesn't close the window: the spreadsheet's copy is kept)
+        let ok = kn_ui::recovery::guard(|| {
+            crate::recovery::test_panic(self);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| self.frame(ui));
+        });
+        if !ok {
+            crate::recovery::after_error(self);
+        }
+        crate::recovery::tick(self, &ctx);
         if m > 0.0 {
             kn_ui::winframe::paint_outline(&ctx, inner, self.corner, dark);
         }

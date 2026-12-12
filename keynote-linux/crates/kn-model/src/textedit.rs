@@ -36,9 +36,15 @@ fn u16_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-/// Byte offset in `s` -> UTF-16 index.
+/// Byte offset in `s` -> UTF-16 index. An offset inside a character (a caller's byte count
+/// off within a multi-byte one, such as ’) counts from that character's start, not a panic:
+/// Letters crashed on one, losing the unsaved document.
 pub fn byte_to_u16(s: &str, byte: usize) -> usize {
-    s[..byte.min(s.len())].encode_utf16().count()
+    let mut b = byte.min(s.len());
+    while !s.is_char_boundary(b) {
+        b -= 1;
+    }
+    s[..b].encode_utf16().count()
 }
 
 impl Document {

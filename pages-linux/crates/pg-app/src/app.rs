@@ -211,6 +211,8 @@ pub struct App {
     pub find_words: bool,
     snap: Option<(PathBuf, u32)>,
     pub tabs: crate::tabs::Tabs,
+    /// Autosave and crash recovery (recovery.rs).
+    pub recovery: crate::recovery::State,
     /// The document is a Word file (Save writes it back): plain, or with the Letters copy
     /// inside (Word + Letters).
     pub word: Option<WordMode>,
@@ -350,6 +352,7 @@ impl App {
             find_words: false,
             snap: std::env::var_os("CS_SNAP").map(|p| (PathBuf::from(p), 0)),
             tabs: Default::default(),
+            recovery: Default::default(),
             word: None,
             pointer_down: false,
             script: std::env::var("CS_SCRIPT").map(|s| parse_script(&s)).unwrap_or_default(),
@@ -435,6 +438,8 @@ impl App {
         if let Some(z) = std::env::var("CS_ZOOM").ok().and_then(|s| s.parse::<f32>().ok()) {
             app.canvas.zoom = z.clamp(0.1, 4.0);
         }
+        // documents a Letters that didn't close (a crash) left unsaved: open again
+        crate::recovery::restore(&mut app);
         app
     }
 
@@ -875,6 +880,7 @@ impl App {
         let Some(w) = &mut self.wb else { return };
         match pg_core::wordmode::save_docx(w, path, hybrid) {
             Ok(()) => {
+                crate::recovery::discard(w.session);
                 w.doc.path = None;
                 w.word_layout = true;
                 self.word = Some(WordMode { path: path.to_path_buf(), hybrid });
@@ -894,8 +900,10 @@ impl App {
             crate::fileops::keep_version(path);
         }
         w.set_ui_state(&ui);
+        let session = w.session;
         match w.save_as(path) {
             Ok(()) => {
+                crate::recovery::discard(session);
                 self.untitled_name = None;
                 self.remember(path);
             }
@@ -1292,6 +1300,14 @@ fn kn_render_ps_name(family: &str) -> String {
 }
 
 impl eframe::App for App {
+    /// Closing normally (every document saved, or let go with Don't Save): this run's recovery
+    /// copies go.
+    fn on_exit(&mut self) {
+        if kn_ui::recovery::enabled("letters", self.automated) {
+            kn_ui::recovery::discard_all("letters");
+        }
+    }
+
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         // fingers: one scrolls the page, a hold is a right click (the iPad's way)
         kn_ui::touch::raw_input(ctx, raw);
@@ -1392,7 +1408,17 @@ impl eframe::App for App {
             let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
             kn_ui::winframe::paint_shadow(&ctx, inner, self.corner, focused, dark);
         }
-        ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| self.frame(ui));
+        // (an error inside the frame doesn't close the window: the document's copy is kept
+        // and the window carries on)
+        let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            crate::recovery::test_panic(self);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| self.frame(ui));
+        }))
+        .is_ok();
+        if !ok {
+            crate::recovery::after_error(self);
+        }
+        crate::recovery::tick(self, &ctx);
         if m > 0.0 {
             kn_ui::winframe::paint_outline(&ctx, inner, self.corner, dark);
         }

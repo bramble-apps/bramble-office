@@ -60,7 +60,7 @@ pub struct App {
     pub renderer: Renderer,
     pub tex: Textures,
     revs: HashMap<ObjId, u64>,
-    rev_counter: u64,
+    pub(crate) rev_counter: u64,
     scenes: HashMap<(ObjId, u64), SlideScene>,
     /// Image galleries: the image each one shows (index into its items).
     pub gallery_pos: HashMap<ObjId, usize>,
@@ -109,6 +109,8 @@ pub struct App {
     pub(crate) goto_buf: String,
     pub show_theme_chooser: bool,
     pub fileops: crate::filemenu::FileOps,
+    /// Crash protection (recovery.rs).
+    pub(crate) recovery: crate::recovery::State,
     pub replace_fonts: Option<crate::replacefonts::ReplaceFonts>,
     /// Format > Copy Animation.
     pub copied_animation: Option<Vec<kn_model::buildedit::CopiedBuild>>,
@@ -297,6 +299,7 @@ impl App {
             link_dialog: Default::default(),
             goto_buf: String::new(),
             fileops: Default::default(),
+            recovery: Default::default(),
             replace_fonts: None,
             copied_animation: None,
             show_theme_chooser: false,
@@ -374,6 +377,8 @@ impl App {
         for f in files {
             app.open_path(f);
         }
+        // presentations a Keydeck that didn't close (a crash) left unsaved: open again
+        crate::recovery::restore(&mut app);
         app
     }
 
@@ -868,6 +873,7 @@ impl App {
         if i == self.active_tab || i >= self.tabs.len() {
             return;
         }
+        crate::recovery::flush(self);
         let t = self.stash();
         self.tabs[self.active_tab] = Some(t);
         let next = self.tabs[i].take().unwrap_or_default();
@@ -878,6 +884,7 @@ impl App {
 
     /// A new, empty tab becomes active (documents opened from now on go into it).
     pub fn new_tab(&mut self) {
+        crate::recovery::flush(self);
         let t = self.stash();
         self.tabs[self.active_tab] = Some(t);
         self.tabs.push(None);
@@ -890,6 +897,11 @@ impl App {
     pub fn close_tab(&mut self, ctx: &egui::Context, i: usize) {
         if i >= self.tabs.len() {
             return;
+        }
+        // (closed on purpose, saved or not: its recovery copy goes)
+        let session = if i == self.active_tab { self.doc.as_ref().map(|d| d.session) } else { self.tabs[i].as_ref().and_then(|t| t.doc.as_ref()).map(|d| d.session) };
+        if let Some(s) = session {
+            crate::recovery::discard(s);
         }
         if i == self.active_tab {
             if self.tabs.len() == 1 {
@@ -1541,6 +1553,7 @@ impl App {
             });
             match res {
                 Some(Ok(())) => {
+                    crate::recovery::discard(doc.session);
                     doc.path = Some(p.clone());
                     doc.dirty = false;
                     self.remember_path(&p);
@@ -1553,8 +1566,10 @@ impl App {
             }
             return;
         }
+        let session = doc.session;
         match crate::textures::guarded("save", || doc.save_as(&p)) {
             Some(Ok(())) => {
+                crate::recovery::discard(session);
                 #[cfg(not(target_arch = "wasm32"))]
                 self.sync.saved(&p);
                 self.notify(format!("Saved {}", p.display()));
@@ -2361,6 +2376,10 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self) {
+        crate::recovery::on_exit();
+    }
+
     /// Touchpad scrolling keeps going after the fingers lift, slowing down, as in GNOME / macOS
     /// apps (Linux reports the lift but no momentum of its own).
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
@@ -2568,7 +2587,15 @@ impl eframe::App for App {
             let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
             crate::winframe::paint_shadow(&ctx, inner, self.corner, focused, dark);
         }
-        ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| self.main_ui(ui, inner));
+        // (an error inside the frame doesn't close the window: the presentation's copy is kept)
+        let ok = kn_ui::recovery::guard(|| {
+            crate::recovery::test_panic(self);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| self.main_ui(ui, inner));
+        });
+        if !ok {
+            crate::recovery::after_error(self);
+        }
+        crate::recovery::tick(self, &ctx);
         if self.play.is_none() && self.show_toolbar {
             crate::toolbar::sheet(self, &ctx);
             crate::toolbar::drag_overlay(self, &ctx);

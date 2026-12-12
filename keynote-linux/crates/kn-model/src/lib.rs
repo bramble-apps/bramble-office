@@ -73,23 +73,52 @@ pub struct Document {
     /// The theme file a new presentation was made from: one Keynote-made slide per layout,
     /// used as donors for Add Slide (it shares this document's style/layout ids).
     pub layout_donor: Option<std::sync::Arc<KeyFile>>,
+    /// This document's number in this run of the app (its recovery copy's name).
+    pub session: u64,
+}
+
+fn next_session() -> u64 {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A document taken for writing elsewhere (a recovery copy): written later, off the UI thread.
+pub struct Snapshot {
+    file: KeyFile,
+    password: Option<(String, String)>,
+}
+
+impl Snapshot {
+    /// Write the copy to `path` (a single file, encrypted as the document is).
+    pub fn write(self, path: &FsPath) -> Result<(), kn_format::Error> {
+        match &self.password {
+            Some((pw, hint)) => self.file.save_encrypted(path, pw, hint),
+            None => self.file.save(path),
+        }
+    }
 }
 
 impl Document {
+    /// The document as it is now, to write as a copy (its path and saved state untouched).
+    pub fn snapshot(&mut self) -> Snapshot {
+        self.declare_external_refs();
+        Snapshot { file: self.file.clone(), password: self.password.clone() }
+    }
+
     /// Open a password-protected presentation; it stays protected when saved.
     pub fn open_with_password(path: impl AsRef<FsPath>, password: &str, hint: &str) -> Result<Document, kn_format::Error> {
         let path = path.as_ref();
         let file = KeyFile::open_with_password(path, password)?;
-        Ok(Document { file, path: Some(path.to_path_buf()), dirty: false, package: false, password: Some((password.to_string(), hint.to_string())), layout_donor: None })
+        Ok(Document { file, path: Some(path.to_path_buf()), dirty: false, package: false, password: Some((password.to_string(), hint.to_string())), layout_donor: None, session: next_session() })
     }
 
     pub fn open(path: impl AsRef<FsPath>) -> Result<Document, kn_format::Error> {
         let path = path.as_ref();
-        Ok(Document { file: KeyFile::open(path)?, path: Some(path.to_path_buf()), dirty: false, package: path.is_dir(), password: None, layout_donor: None })
+        Ok(Document { file: KeyFile::open(path)?, path: Some(path.to_path_buf()), dirty: false, package: path.is_dir(), password: None, layout_donor: None, session: next_session() })
     }
 
     pub fn from_file(file: KeyFile) -> Document {
-        Document { file, path: None, dirty: false, package: false, password: None, layout_donor: None }
+        Document { file, path: None, dirty: false, package: false, password: None, layout_donor: None, session: next_session() }
     }
 
     /// Open a presentation from in-memory ZIP bytes, remembering its logical file name.
@@ -101,6 +130,7 @@ impl Document {
             package: false,
             password: None,
             layout_donor: None,
+            session: next_session(),
         })
     }
 
@@ -114,6 +144,7 @@ impl Document {
             package: false,
             password: Some((password.to_string(), hint.to_string())),
             layout_donor: None,
+            session: next_session(),
         })
     }
 

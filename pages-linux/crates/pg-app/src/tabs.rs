@@ -153,6 +153,7 @@ fn forget_layout(app: &mut App) {
 
 /// A new tab with no document becomes active.
 fn new_empty_tab(app: &mut App) {
+    crate::recovery::flush(app);
     let t = stash(app);
     let cur = app.tabs.active;
     app.tabs.slots[cur] = Some(t);
@@ -360,6 +361,11 @@ pub(crate) fn name(app: &App, i: usize) -> String {
 fn close_now(app: &mut App, ctx: &egui::Context, i: usize) {
     if i >= app.tabs.len() {
         return;
+    }
+    // (closed on purpose, saved or not: its recovery copy goes)
+    let session = if i == app.tabs.active { app.wb.as_ref().map(|w| w.session) } else { app.tabs.slots.get(i).and_then(|t| t.as_ref()).and_then(|t| t.wb.as_ref()).map(|w| w.session) };
+    if let Some(s) = session {
+        crate::recovery::discard(s);
     }
     if app.tabs.len() == 1 {
         if let Some(w) = &mut app.wb {

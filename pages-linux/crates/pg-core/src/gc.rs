@@ -281,7 +281,31 @@ pub fn sweep(k: &mut KeyFile) -> (usize, usize) {
     (dead.len(), dead_data.len())
 }
 
+/// A document taken for writing elsewhere (autosave, recovery): the file as it is now, and
+/// its password; written later, off the UI thread if need be.
+pub struct Snapshot {
+    file: kn_format::KeyFile,
+    password: Option<(String, String)>,
+}
+
+impl Snapshot {
+    /// Write the copy to `path` (a single .pages file, encrypted as the document is).
+    pub fn write(mut self, path: &std::path::Path) -> Result<(), kn_format::Error> {
+        sweep(&mut self.file);
+        match &self.password {
+            Some((pw, hint)) => self.file.save_encrypted(path, pw, hint),
+            None => self.file.save(path),
+        }
+    }
+}
+
 impl Pages {
+    /// The document as it is now, to write as a copy (its path and saved state untouched).
+    pub fn snapshot(&mut self) -> Snapshot {
+        self.doc.declare_external_refs();
+        Snapshot { file: self.doc.file.clone(), password: self.doc.password.clone() }
+    }
+
     /// Save to `path`: a cleaned copy (no unreachable objects or unused data, as Pages saves)
     /// is written; the document in memory keeps everything so undo still works.
     pub fn save_as(&mut self, path: impl AsRef<std::path::Path>) -> Result<(), kn_format::Error> {

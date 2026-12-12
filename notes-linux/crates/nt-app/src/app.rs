@@ -239,6 +239,8 @@ pub struct App {
     script: std::collections::VecDeque<Vec<egui::Event>>,
     script_cmds: Vec<String>,
     pub automated: bool,
+    /// An error caught in a frame was reported (once a run).
+    pub frame_error_said: bool,
 }
 
 impl App {
@@ -352,6 +354,7 @@ impl App {
             script: std::env::var("NT_SCRIPT").map(|s| parse_script(&s)).unwrap_or_default(),
             script_cmds: Vec::new(),
             automated: snapping,
+            frame_error_said: false,
         };
         // the app's own library, saved as it changes (snapshots keep the demo unless NT_LIBRARY
         // names a library of their own; a store named on the command line is shown read only)
@@ -1945,10 +1948,22 @@ impl eframe::App for App {
             let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
             kn_ui::winframe::paint_shadow(&ctx, inner, self.corner, focused, dark);
         }
-        ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
-            let _t = crate::PartTimer::start("frame()");
-            self.frame(ui)
+        // (an error inside the frame doesn't close the window: every change is saved at once
+        // and the window carries on)
+        let ok = kn_ui::recovery::guard(|| {
+            kn_ui::recovery::test_panic("notes", self.dirty.values().next().is_some());
+            ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+                let _t = crate::PartTimer::start("frame()");
+                self.frame(ui)
+            });
         });
+        if !ok {
+            crate::store::flush(self, f64::INFINITY, true);
+            if !self.frame_error_said {
+                self.frame_error_said = true;
+                self.notify("Something went wrong, but your notes are safe: every change was saved.");
+            }
+        }
         if m > 0.0 {
             kn_ui::winframe::paint_outline(&ctx, inner, self.corner, dark);
         }

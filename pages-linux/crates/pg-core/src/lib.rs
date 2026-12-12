@@ -159,27 +159,35 @@ pub struct Pages {
     pub keep_tables: std::collections::HashSet<ObjId>,
     /// A Word document's tables' exact-height rows (Word's hRule="exact"), by table.
     pub exact_rows: std::collections::HashMap<ObjId, Vec<bool>>,
+    /// This document's number in this run of the app (its autosave / recovery copy's name).
+    pub session: u64,
+}
+
+/// A new document's session number (see [`Pages::session`]).
+pub fn next_session() -> u64 {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Pages {
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Pages, kn_format::Error> {
         init();
-        Ok(Pages { doc: Document::open(path)?, word_layout: false, section_pages: Default::default(), keep_tables: Default::default(), exact_rows: Default::default() })
+        Ok(Pages { doc: Document::open(path)?, word_layout: false, section_pages: Default::default(), keep_tables: Default::default(), exact_rows: Default::default(), session: next_session() })
     }
 
     pub fn open_with_password(path: impl AsRef<std::path::Path>, password: &str, hint: &str) -> Result<Pages, kn_format::Error> {
         init();
-        Ok(Pages { doc: Document::open_with_password(path, password, hint)?, word_layout: false, section_pages: Default::default(), keep_tables: Default::default(), exact_rows: Default::default() })
+        Ok(Pages { doc: Document::open_with_password(path, password, hint)?, word_layout: false, section_pages: Default::default(), keep_tables: Default::default(), exact_rows: Default::default(), session: next_session() })
     }
 
     pub fn open_bytes(name: &str, bytes: &[u8]) -> Result<Pages, kn_format::Error> {
         init();
-        Ok(Pages { doc: Document::open_bytes(Some(name), bytes)?, word_layout: false, section_pages: Default::default(), keep_tables: Default::default(), exact_rows: Default::default() })
+        Ok(Pages { doc: Document::open_bytes(Some(name), bytes)?, word_layout: false, section_pages: Default::default(), keep_tables: Default::default(), exact_rows: Default::default(), session: next_session() })
     }
 
     pub fn open_bytes_with_password(name: &str, bytes: &[u8], password: &str, hint: &str) -> Result<Pages, kn_format::Error> {
         init();
-        Ok(Pages { doc: Document::open_bytes_with_password(Some(name), bytes, password, hint)?, word_layout: false, section_pages: Default::default(), keep_tables: Default::default(), exact_rows: Default::default() })
+        Ok(Pages { doc: Document::open_bytes_with_password(Some(name), bytes, password, hint)?, word_layout: false, section_pages: Default::default(), keep_tables: Default::default(), exact_rows: Default::default(), session: next_session() })
     }
 
     /// A new untitled document from the Blank (word processing) or Blank Layout template.
@@ -188,12 +196,12 @@ impl Pages {
         let k = KeyFile::from_zip(if layout { BLANK_LAYOUT } else { BLANK }).expect("template opens");
         let mut doc = Document::from_file(k);
         doc.path = None;
-        Pages { doc, word_layout: false, section_pages: Default::default(), keep_tables: Default::default(), exact_rows: Default::default() }
+        Pages { doc, word_layout: false, section_pages: Default::default(), keep_tables: Default::default(), exact_rows: Default::default(), session: next_session() }
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Pages, kn_format::Error> {
         init();
-        Ok(Pages { doc: Document::from_file(KeyFile::from_zip(bytes)?), word_layout: false, section_pages: Default::default(), keep_tables: Default::default(), exact_rows: Default::default() })
+        Ok(Pages { doc: Document::from_file(KeyFile::from_zip(bytes)?), word_layout: false, section_pages: Default::default(), keep_tables: Default::default(), exact_rows: Default::default(), session: next_session() })
     }
 
     pub fn file(&self) -> &KeyFile {

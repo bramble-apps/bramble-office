@@ -9,6 +9,7 @@ pub mod android;
 #[cfg(any(target_arch = "wasm32", test))]
 pub mod web;
 pub mod capsule;
+pub mod recovery;
 pub mod cellfmt;
 pub mod chartdata;
 pub mod chartpicker;

@@ -6,6 +6,7 @@
 
 mod api;
 mod app;
+mod recovery;
 mod canvas;
 mod chartedit;
 mod chrome;

@@ -52,6 +52,7 @@ mod sidebar;
 mod spelling;
 mod tables;
 mod tabs;
+mod recovery;
 mod tbicons;
 mod tblinsp;
 mod text;
