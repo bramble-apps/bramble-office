@@ -261,7 +261,6 @@ class TextPane extends StatelessWidget {
   // ---- Style ----
 
   List<Widget> _style(BuildContext context) {
-    final look = LookScope.of(context);
     final fonts = [for (final f in (s['fonts'] as List? ?? [])) f as String];
     final family = s['family'] as String? ?? '';
     final typeface = switch ((b('bold'), b('italic'))) {
@@ -290,11 +289,12 @@ class TextPane extends StatelessWidget {
         const SizedBox(width: 8),
         DStepper(value: d('size', 12), min: 1, max: 1638, suffix: ' pt', onChanged: (v) => ins.set('text.size', v.roundToDouble())),
       ]),
-      // B I U S, and ⚙ (advanced)
+      // B I U S as wide as the typeface pop-up, the font options button as wide as the size
+      // stepper (textinsp)
       Row(children: [
-        Expanded(child: _bius(look)),
+        Expanded(child: _bius()),
         const SizedBox(width: 8),
-        Builder(builder: (ctx) => DButton(width: 56, height: 40, onTap: () => _gear(ctx), child: Text('•••', style: Look.font(16, look.text)))),
+        DGearButton(onTap: _gear),
       ]),
       DRow('Character Style', DCombo<String?>(
         width: 150,
@@ -304,9 +304,9 @@ class TextPane extends StatelessWidget {
       )),
       DRow('Text Color', DColorWell(color: colorOf(s['color'], Colors.black), onChanged: (c) => ins.set('text.color', colorTo(c)))),
       const DSeparator(),
-      DIconSegments(n: 4, selected: s['align'] as int? ?? 0, onPick: (i) => ins.set('text.align', i), draw: _alignIcon),
+      DIconSegments.icons(const [DIcon.alignLeft, DIcon.alignCenter, DIcon.alignRight, DIcon.alignJustify], selected: s['align'] as int? ?? 0, onPick: (i) => ins.set('text.align', i)),
       const DSeparator(),
-      DIconSegments(n: 2, selected: null, onPick: (i) => ins.set('text.indent', i == 0 ? -1 : 1), draw: _indentIcon),
+      DIconSegments.icons(const [DIcon.outdent, DIcon.indent], selected: null, onPick: (i) => ins.set('text.indent', i == 0 ? -1 : 1)),
       const DSpace(4),
       DDisclosure(title: 'Spacing', open: ins.isOpen('spacing'), onToggle: () => ins.toggle('spacing')),
       if (ins.isOpen('spacing')) ...[
@@ -330,61 +330,11 @@ class TextPane extends StatelessWidget {
     ];
   }
 
-  /// B I U S (textinsp): one 30-point strip, no dividers, each on in the accent colour.
-  Widget _bius(Look look) {
+  /// B I U S (textinsp): neighbouring "on" parts join into one accent run (DToggleSegments).
+  Widget _bius() {
     final states = [b('bold'), b('italic'), b('underline'), b('strike')];
     const keys = ['bold', 'italic', 'underline', 'strike'];
-    // (straight in the font card, as iPad Pages: only the ones on are filled)
-    return SizedBox(
-      height: 40,
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        for (var i = 0; i < 4; i++)
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => ins.set('text.${keys[i]}', !states[i]),
-              child: Container(
-                margin: const EdgeInsets.all(3),
-                decoration: BoxDecoration(color: states[i] ? look.accent : null, borderRadius: BorderRadius.circular(17)),
-                child: CustomPaint(painter: _BiusPainter(i, states[i] ? Colors.white : look.text)),
-              ),
-            ),
-          ),
-      ]),
-    );
-  }
-
-  static void _alignIcon(Canvas c, Rect r, int i, Color col) {
-    final p = Paint()
-      ..strokeWidth = 1.5
-      ..color = col;
-    final ctr = r.center;
-    for (final (k, len0) in [(0, 16.0), (1, 10.0), (2, 16.0), (3, 10.0)]) {
-      final y = ctr.dy - 6 + k * 4;
-      final len = i == 3 ? 16.0 : len0;
-      final (x0, x1) = switch (i) {
-        0 => (ctr.dx - 8, ctr.dx - 8 + len),
-        1 => (ctr.dx - len / 2, ctr.dx + len / 2),
-        2 => (ctr.dx + 8 - len, ctr.dx + 8),
-        _ => (ctr.dx - 8, ctr.dx + 8),
-      };
-      c.drawLine(Offset(x0, y), Offset(x1, y), p);
-    }
-  }
-
-  static void _indentIcon(Canvas c, Rect r, int i, Color col) {
-    final p = Paint()
-      ..strokeWidth = 1.3
-      ..color = col
-      ..style = PaintingStyle.stroke;
-    final ctr = r.center;
-    for (var k = 0; k < 3; k++) {
-      final y = ctr.dy - 4 + k * 4;
-      c.drawLine(Offset(ctr.dx - 3, y), Offset(ctr.dx + 8, y), p);
-    }
-    final ax = ctr.dx - 7;
-    final dir = i == 0 ? -1.0 : 1.0;
-    c.drawPath(Path()..addPolygon([Offset(ax - 2 * dir, ctr.dy - 3), Offset(ax + 2 * dir, ctr.dy), Offset(ax - 2 * dir, ctr.dy + 3)], false), p);
+    return DToggleSegments(icons: const [DIcon.bold, DIcon.italic, DIcon.underline, DIcon.strike], on: states, onTap: (i) => ins.set('text.${keys[i]}', !states[i]));
   }
 
   Future<void> _gear(BuildContext ctx) {
@@ -422,42 +372,56 @@ class TextPane extends StatelessWidget {
     final name = s['list'] as String? ?? 'None';
     final lists = [for (final l in (s['lists'] as List? ?? [])) l as Map<String, dynamic>];
     final lv = s['listLevel'] as Map<String, dynamic>?;
-    final out = <Widget>[
-      DDisclosure(title: 'Bullets & Lists', open: open, onToggle: () => ins.toggle('bullets-lists')),
-      DRow(
-        'List Style',
-        Builder(
-          builder: (ctx) => DButton(
-            width: 150,
-            onTap: () async {
-              final pick = await showDesktopPopover<Object>(ctx, rectOf(ctx), width: 242, child: (pc) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Center(child: Text('List Styles', style: Look.font(13, look.text, bold: true))),
-                    const DSeparator(),
-                    for (final l in lists)
-                      _ListRow(
-                        on: name == l['name'] || (s['listOn'] != true && l['name'] == 'None'),
-                        marker: l['marker'] as String? ?? '',
-                        name: l['name'] as String,
-                        onTap: () => Navigator.of(pc).pop(l['name'] == 'None' ? 'none' : l['id']),
-                      ),
-                  ]));
-              if (pick != null) ins.set('text.list', pick == 'none' ? null : pick);
-            },
-            child: Text('$name  ⌄'),
-          ),
-        ),
+    // the list style pop-up on the heading's line, half the pane wide, shown open or shut
+    // (listcap.rs, Pages')
+    final listButton = Builder(
+      builder: (ctx) => DButton(
+        onTap: () async {
+          final pick = await showDesktopPopover<Object>(ctx, rectOf(ctx), width: 242, child: (pc) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Center(child: Text('List Styles', style: Look.font(13, look.text, bold: true))),
+                const DSeparator(),
+                for (final l in lists)
+                  _ListRow(
+                    on: name == l['name'] || (s['listOn'] != true && l['name'] == 'None'),
+                    marker: l['marker'] as String? ?? '',
+                    name: l['name'] as String,
+                    onTap: () => Navigator.of(pc).pop(l['name'] == 'None' ? 'none' : l['id']),
+                  ),
+              ]));
+          if (pick != null) ins.set('text.list', pick == 'none' ? null : pick);
+        },
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          const Text('  ⌄'),
+        ]),
       ),
+    );
+    final out = <Widget>[
+      DDisclosure(title: 'Bullets & Lists', open: open, onToggle: () => ins.toggle('bullets-lists'), trailing: listButton),
     ];
-    if (!open || name == 'None' || lv == null) return out;
-    final kind = lv['kind'] as int? ?? 0;
     const kinds = [(0, 'No Bullet'), (2, 'Text Bullet'), (1, 'Image Bullet'), (3, 'Numbers')];
+    if (!open) return out;
+    if (name == 'None' || lv == null) {
+      // no list: the section still opens (Pages'): "No Bullet" (a kind starts a list of the
+      // document's list style of that kind) and the indents, greyed until there's a list
+      out.add(DCombo<int>(
+        text: 'No Bullet',
+        items: () => [for (final k in kinds) DChoice(k.$2, k.$1, on: k.$1 == 0)],
+        onPick: (k) {
+          if (k != 0) ins.set('text.listStart', k);
+        },
+      ));
+      out.add(DCaptionedSteppers(lead: 'Indents:', enabled: false, fields: [('Bullet', 0, 0, 500, (_) {}), ('Text', 0, 0, 500, (_) {})]));
+      return out;
+    }
+    final kind = lv['kind'] as int? ?? 0;
     void lvl(Map<String, Object?> v) => ins.set('text.listLevel', v);
-    out.add(DRow('Type', DCombo<int>(
-      width: 150,
+    // (the kind pop-up the pane's whole width)
+    out.add(DCombo<int>(
       text: kinds.firstWhere((k) => k.$1 == kind, orElse: () => kinds.first).$2,
       items: () => [for (final k in kinds) DChoice(k.$2, k.$1, on: k.$1 == kind)],
       onPick: (k) => lvl({'kind': k}),
-    )));
+    ));
     if (kind == 2) {
       final bullets = [for (final x in (s['bullets'] as List? ?? [])) x as String];
       out.add(DRow('Bullet', DCombo<String>(
@@ -481,9 +445,11 @@ class TextPane extends StatelessWidget {
     if (kind != 0) {
       out.add(DRow('Size', DStepper(value: ((lv['scale'] as num?)?.toDouble() ?? 1) * 100, step: 5, min: 10, max: 400, suffix: ' %', onChanged: (v) => lvl({'scale': v}))));
     }
-    out.add(const DLabel('Indents', bold: true));
-    out.add(DRow('Bullet', DStepper(value: (lv['indent'] as num?)?.toDouble() ?? 0, min: 0, max: 500, suffix: ' pt', onChanged: (v) => lvl({'indent': v}))));
-    out.add(DRow('Text', DStepper(value: (lv['textIndent'] as num?)?.toDouble() ?? 18, min: 0, max: 500, suffix: ' pt', onChanged: (v) => lvl({'textIndent': v}))));
+    // Indents: Bullet and Text side by side, each named under its field (Pages')
+    out.add(DCaptionedSteppers(lead: 'Indents:', fields: [
+      ('Bullet', (lv['indent'] as num?)?.toDouble() ?? 0, 0, 500, (v) => lvl({'indent': v})),
+      ('Text', (lv['textIndent'] as num?)?.toDouble() ?? 18, 0, 500, (v) => lvl({'textIndent': v})),
+    ]));
     return out;
   }
 
@@ -562,9 +528,12 @@ class TextPane extends StatelessWidget {
         DRow('Gutter', DStepper(value: d('gutter'), min: 0, max: 200, suffix: ' pt', onChanged: (v) => ins.set('text.gutter', v)), enabled: columns > 1),
       ],
       ...dSection('Indents'),
-      DRow('First', DStepper(value: d('firstIndent'), min: -500, max: 1000, suffix: ' pt', onChanged: (v) => ins.set('text.firstIndent', v))),
-      DRow('Left', DStepper(value: d('leftIndent'), min: -500, max: 1000, suffix: ' pt', onChanged: (v) => ins.set('text.leftIndent', v))),
-      DRow('Right', DStepper(value: d('rightIndent'), min: -500, max: 1000, suffix: ' pt', onChanged: (v) => ins.set('text.rightIndent', v))),
+      // First, Left, Right: three fields in one row, each named underneath (Pages')
+      DCaptionedSteppers(fields: [
+        ('First', d('firstIndent'), -500, 1000, (v) => ins.set('text.firstIndent', v)),
+        ('Left', d('leftIndent'), -500, 1000, (v) => ins.set('text.leftIndent', v)),
+        ('Right', d('rightIndent'), -500, 1000, (v) => ins.set('text.rightIndent', v)),
+      ]),
       ...dSection('Tabs'),
       DRow('Default Spacing', DStepper(value: d('tabStops', 36), min: 1, max: 500, suffix: ' pt', onChanged: (v) => ins.set('text.tabStops', v))),
       ...dSection('Paragraph Borders'),
@@ -695,26 +664,33 @@ class _StyleButton extends StatelessWidget {
               ins.set('text.paraStyle', pick);
             }
           },
-          // (iPad Pages' Paragraph Style card: the style's name in bold, a chevron)
+          // (iPad Pages' Paragraph Style card: the style's name in bold, a chevron; changed
+          // text: an accent "Update" pill inside it at its right, as much room above, below and
+          // right of it as between it and the chevron, which moves left of it (textinsp))
           child: Container(
             height: 54,
-            padding: const EdgeInsets.symmetric(horizontal: kTouchPad),
+            padding: EdgeInsets.only(left: kTouchPad, right: over ? 9 : kTouchPad),
             decoration: BoxDecoration(color: touchCard(look), borderRadius: BorderRadius.circular(kTouchRadius)),
             child: Row(children: [
               Expanded(child: Text(s['styleName'] as String? ?? 'Body', maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(19, look.text, bold: true).copyWith(height: 1.2))),
               CustomPaint(size: const Size(14, 14), painter: TouchChevron(look.textDim)),
+              if (over) ...[
+                const SizedBox(width: 9),
+                GestureDetector(
+                  onTap: () => ins.set('text.updateStyle', true),
+                  child: Container(
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(18)),
+                    child: Text('Update', style: Look.font(15, Colors.white)),
+                  ),
+                ),
+              ],
             ]),
           ),
         ),
       ),
-      if (over) ...[
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(child: DButton(height: 40, fill: touchCard(look), onTap: () => ins.set('text.updateStyle', true), child: const Text('Update'))),
-          const SizedBox(width: 8),
-          Expanded(child: DButton(height: 40, fill: touchCard(look), onTap: () => ins.set('text.revertStyle', true), child: const Text('Revert'))),
-        ]),
-      ],
     ]);
   }
 }
@@ -759,27 +735,6 @@ class DropCapThumb extends CustomPainter {
 
   @override
   bool shouldRepaint(DropCapThumb o) => o.s.toString() != s.toString();
-}
-
-class _BiusPainter extends CustomPainter {
-  _BiusPainter(this.i, this.ink);
-  final int i;
-  final Color ink;
-  @override
-  void paint(Canvas c, Size size) {
-    final r = Offset.zero & size;
-    final tp = TextPainter(text: TextSpan(text: ['B', 'I', 'U', 'S'][i], style: Look.font(17, ink, bold: i == 0)), textDirection: TextDirection.ltr)..layout();
-    final pos = r.center - Offset(tp.width / 2, tp.height / 2);
-    tp.paint(c, pos);
-    final line = Paint()
-      ..strokeWidth = 1.2
-      ..color = ink;
-    if (i == 2) c.drawLine(Offset(pos.dx, pos.dy + tp.height - 2), Offset(pos.dx + tp.width, pos.dy + tp.height - 2), line);
-    if (i == 3) c.drawLine(Offset(pos.dx - 1, r.center.dy), Offset(pos.dx + tp.width + 1, r.center.dy), line);
-  }
-
-  @override
-  bool shouldRepaint(_BiusPainter o) => o.ink != ink;
 }
 
 // ---------------------------------------------------------------- Document (inspector.rs)
@@ -1054,9 +1009,10 @@ class _PresetsState extends State<_Presets> {
     final pages = (widget.presets.length + 5) ~/ 6;
     _page = _page.clamp(0, pages - 1);
     final image = widget.kind == 'Image Styles';
+    // (the style pagers' carets: the icon font's)
     Widget arrow(String t, bool on, VoidCallback f) => GestureDetector(
           onTap: on ? f : null,
-          child: SizedBox(width: 24, height: 60, child: Center(child: Text(t, style: Look.font(26, on ? look.text : look.textDim)))),
+          child: SizedBox(width: 24, height: 60, child: Center(child: DesktopIcon(t == '‹' ? DIcon.caretLeft : DIcon.caretRight, size: kPanelIconTouch, color: on ? look.text : look.textDim))),
         );
     return Column(children: [
       LayoutBuilder(builder: (ctx, box) {
@@ -1202,9 +1158,15 @@ class _ArrangePaneState extends State<ArrangePane> {
                 SizedBox(
                   height: 44,
                   child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    for (final (k, (_, c, top)) in pair.indexed) ...[
+                    for (final (k, (_, c, _)) in pair.indexed) ...[
                       if (k > 0) Center(child: Container(width: 1, height: 22, color: look.separator)),
-                      Expanded(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => cmd(c), child: CustomPaint(painter: _LayerIcon(top, look.text)))),
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => cmd(c),
+                          child: CustomPaint(painter: _FnPaint((cv, sz) => drawPanelIcon(cv, Offset.zero & sz, const {'Send to Back': DIcon.layerBack, 'Bring to Front': DIcon.layerFront, 'Send Backward': DIcon.layerBackward, 'Bring Forward': DIcon.layerForward}[c]!, look.text, size: kPanelIconTouch))),
+                        ),
+                      ),
                     ],
                   ]),
                 ),
@@ -1251,9 +1213,9 @@ class _ArrangePaneState extends State<ArrangePane> {
         DStepper(value: d('angle').roundToDouble(), min: 0, max: 359, suffix: '°', onChanged: (a) => put('geometry', {'angle': a})),
       ])),
       lock(DRow('Flip', Row(mainAxisSize: MainAxisSize.min, children: [
-        DButton(width: 52, onTap: () => put('geometry', {'vflip': true}), child: const Text('⇅')),
+        DButton(width: 52, onTap: () => put('geometry', {'vflip': true}), child: const DIconBox(DIcon.flipV, size: kPanelIconTouch)),
         const SizedBox(width: 8),
-        DButton(width: 52, onTap: () => put('geometry', {'hflip': true}), child: const Text('⇆')),
+        DButton(width: 52, onTap: () => put('geometry', {'hflip': true}), child: const DIconBox(DIcon.flipH, size: kPanelIconTouch)),
       ]))),
       const DSeparator(),
       Row(children: [
@@ -1268,28 +1230,6 @@ class _ArrangePaneState extends State<ArrangePane> {
       ]),
     ]);
   }
-}
-
-class _LayerIcon extends CustomPainter {
-  _LayerIcon(this.top, this.col);
-  final bool top;
-  final Color col;
-  @override
-  void paint(Canvas c, Size size) {
-    final ctr = size.center(Offset.zero);
-    for (var k = 0; k < 3; k++) {
-      final y = ctr.dy - 5 + k * 4;
-      final path = Path()..addPolygon([Offset(ctr.dx - 8, y), Offset(ctr.dx, y - 3.5), Offset(ctr.dx + 8, y), Offset(ctr.dx, y + 3.5)], true);
-      final solid = (top && k == 0) || (!top && k == 2);
-      c.drawPath(path, solid ? (Paint()..color = col) : (Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
-        ..color = col));
-    }
-  }
-
-  @override
-  bool shouldRepaint(_LayerIcon o) => o.col != col;
 }
 
 /// The rotation dial: drag round it to rotate (objinsp arrange).
@@ -2691,7 +2631,6 @@ class _CellTextPaneState extends State<CellTextPane> {
 
   @override
   Widget build(BuildContext context) {
-    final look = LookScope.of(context);
     final s = widget.s;
     final object = s['object'] == true;
     void put(String k, Object? v) => widget.ins.set('${widget.prefix}.$k', v);
@@ -2704,44 +2643,19 @@ class _CellTextPaneState extends State<CellTextPane> {
     final style = <Widget>[
       ...dSection('Font'),
       DCombo<String>(listWidth: 260, text: family, search: true, typed: (t) => t, items: () => [for (final f in fonts) DChoice(f, f, on: f == family)], onPick: (f) => put('family', f)),
-      DRow('Size', DStepper(value: n('size', 13), min: 1, max: 1000, suffix: ' pt', onChanged: (v) => put('size', v))),
-      SizedBox(
-        height: 40,
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (var i = 0; i < 4; i++)
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => put(keys[i], !states[i]),
-                child: Container(
-                  margin: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(color: states[i] ? look.accent : null, borderRadius: BorderRadius.circular(17)),
-                  child: CustomPaint(painter: _BiusPainter(i, states[i] ? Colors.white : look.text)),
-                ),
-              ),
-            ),
-        ]),
-      ),
+      // B I U S (neighbouring "on" parts joined) as wide as the row's left part, the size
+      // stepper at its right (nm-app objinsp: the typeface pop-up's column, the stepper's)
+      Row(children: [
+        Expanded(child: DToggleSegments(icons: const [DIcon.bold, DIcon.italic, DIcon.underline, DIcon.strike], on: states, onTap: (i) => put(keys[i], !states[i]))),
+        const SizedBox(width: 8),
+        DStepper(value: n('size', 13), min: 1, max: 1000, suffix: ' pt', onChanged: (v) => put('size', v)),
+      ]),
       DRow('Text Color', DColorWell(color: s['color'] == null ? Colors.black : colorOf(s['color']), onChanged: (c) => put('color', [c.r, c.g, c.b, c.a]))),
       ...dSection('Alignment'),
-      DIconSegments(n: object ? 4 : 5, selected: object ? null : (s['align'] as int? ?? 4), onPick: (i) => put('align', i), draw: (c, r, i, col) {
-        if (i == 4) {
-          final tp = TextPainter(text: TextSpan(text: 'Auto', style: Look.font(12, col)), textDirection: TextDirection.ltr)..layout();
-          tp.paint(c, r.center - Offset(tp.width / 2, tp.height / 2));
-        } else {
-          TextPane._alignIcon(c, r, i, col);
-        }
-      }),
+      DIconSegments.icons([DIcon.alignLeft, DIcon.alignCenter, DIcon.alignRight, DIcon.alignJustify, if (!object) DIcon.alignAuto], selected: object ? null : (s['align'] as int? ?? 4), onPick: (i) => put('align', i)),
       if (!object) ...[
         const DSpace(6),
-        DIconSegments(n: 3, selected: s['valign'] as int? ?? 0, onPick: (i) => put('valign', i), draw: (c, r, i, col) {
-          final p = Paint()
-            ..strokeWidth = 1.5
-            ..color = col;
-          final y = switch (i) { 0 => r.top + 8, 1 => r.center.dy - 3, _ => r.bottom - 14 };
-          c.drawLine(Offset(r.center.dx - 8, y), Offset(r.center.dx + 8, y), p);
-          c.drawLine(Offset(r.center.dx - 8, y + 5), Offset(r.center.dx + 5, y + 5), p);
-        }),
+        DIconSegments.icons(const [DIcon.vTop, DIcon.vMiddle, DIcon.vBottom], selected: s['valign'] as int? ?? 0, onPick: (i) => put('valign', i)),
         const DSpace(6),
         DCheckbox(on: b('wrap'), label: 'Wrap text in cell', onChanged: (v) => put('wrap', v)),
       ],
@@ -2750,9 +2664,12 @@ class _CellTextPaneState extends State<CellTextPane> {
       ...dSection('Text Inset'),
       DRow('All Sides', DStepper(value: n('inset', 4), min: 0, max: 200, suffix: ' pt', onChanged: (v) => put('inset', v))),
       ...dSection('Indents'),
-      DRow('First', DStepper(value: n('first'), min: -500, max: 500, suffix: ' pt', onChanged: (v) => put('first', v))),
-      DRow('Left', DStepper(value: n('left'), min: 0, max: 500, suffix: ' pt', onChanged: (v) => put('left', v))),
-      DRow('Right', DStepper(value: n('right'), min: 0, max: 500, suffix: ' pt', onChanged: (v) => put('right', v))),
+      // First, Left, Right: three fields in one row, each named underneath (the Mac's)
+      DCaptionedSteppers(fields: [
+        ('First', n('first'), -500, 500, (v) => put('first', v)),
+        ('Left', n('left'), 0, 500, (v) => put('left', v)),
+        ('Right', n('right'), 0, 500, (v) => put('right', v)),
+      ]),
       ...dSection('Spacing'),
       DRow('Lines', DStepper(value: n('lines', 1), step: 0.1, decimals: 1, min: 0.5, max: 10, onChanged: (v) => put('lines', v))),
       DRow('Before Paragraph', DStepper(value: n('before'), min: 0, max: 500, suffix: ' pt', onChanged: (v) => put('before', v))),
@@ -3146,7 +3063,6 @@ class _ObjTextPaneState extends State<ObjTextPane> {
 
   @override
   Widget build(BuildContext context) {
-    final look = LookScope.of(context);
     final s = widget.s;
     void put(String k, Object? v) => widget.ins.set('objtext.$k', v);
     double n(String k, [double d = 0]) => (s[k] as num?)?.toDouble() ?? d;
@@ -3160,7 +3076,6 @@ class _ObjTextPaneState extends State<ObjTextPane> {
     final states = [b('bold'), b('italic'), b('underline'), b('strike')];
     const keys = ['bold', 'italic', 'underline', 'strike'];
     const caps = [('None', 'None'), ('All', 'All Caps'), ('Small', 'Small Caps'), ('Title', 'Title Case'), ('Start', 'Start Case')];
-    final capName = caps.firstWhere((c) => c.$1 == s['caps'], orElse: () => caps[0]).$2;
     // the paragraph style: a light slab with its name large (Keynote's pop-up)
     final paraStyle = DCombo<int>(
       text: s['paraStyle'] as String? ?? 'Body',
@@ -3170,55 +3085,44 @@ class _ObjTextPaneState extends State<ObjTextPane> {
     final style = <Widget>[
       ...dSection('Font'),
       DCombo<String>(listWidth: 260, text: family, search: true, typed: (t) => t, items: () => [for (final f in fonts) DChoice(f, f, on: f == family)], onPick: (f) => put('family', f)),
-      DRow('Typeface', DCombo<int>(width: 150, text: typefaces[tf], items: () => [for (final (i, t) in typefaces.indexed) DChoice(t, i, on: i == tf)], onPick: (i) => put('typeface', i))),
-      DRow('Size', DStepper(value: n('size', 13), min: 1, max: 1000, suffix: ' pt', onChanged: (v) => put('size', v))),
-      SizedBox(
-        height: 40,
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (var i = 0; i < 4; i++)
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => put(keys[i], !states[i]),
-                child: Container(
-                  margin: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(color: states[i] ? look.accent : null, borderRadius: BorderRadius.circular(17)),
-                  child: CustomPaint(painter: _BiusPainter(i, states[i] ? Colors.white : look.text)),
-                ),
-              ),
-            ),
-        ]),
-      ),
-      DRow('Character Spacing', DStepper(value: n('tracking'), min: -50, max: 200, suffix: ' %', onChanged: (v) => put('tracking', v))),
-      DRow('Baseline', DCombo<int>(width: 150, text: switch (s['script']) { 1 => 'Superscript', -1 => 'Subscript', _ => 'Default' }, items: () => [DChoice('Default', 0), DChoice('Superscript', 1), DChoice('Subscript', -1)], onPick: (v) => put('script', v))),
-      DRow('Capitalization', DCombo<String>(width: 150, text: capName, items: () => [for (final c in caps) DChoice(c.$2, c.$1, on: c.$2 == capName)], onPick: (v) => put('caps', v))),
+      // the typeface pop-up and the size stepper; B I U S as wide as the pop-up, the font
+      // options button (character spacing, baseline, capitalization) as wide as the stepper
+      // (nm-app objinsp, the Mac's)
+      Row(children: [
+        Expanded(child: DCombo<int>(text: typefaces[tf], items: () => [for (final (i, t) in typefaces.indexed) DChoice(t, i, on: i == tf)], onPick: (i) => put('typeface', i))),
+        const SizedBox(width: 8),
+        DStepper(value: n('size', 13), min: 1, max: 1000, suffix: ' pt', onChanged: (v) => put('size', v)),
+      ]),
+      Row(children: [
+        Expanded(child: DToggleSegments(icons: const [DIcon.bold, DIcon.italic, DIcon.underline, DIcon.strike], on: states, onTap: (i) => put(keys[i], !states[i]))),
+        const SizedBox(width: 8),
+        DGearButton(
+          onTap: (ctx) => showDesktopPopover<void>(ctx, rectOf(ctx), width: 300, child: (pc) {
+            final cur = Map<String, dynamic>.of(s);
+            return StatefulBuilder(builder: (pc, refresh) {
+              void set(String k, Object? v) {
+                put(k, v);
+                refresh(() => cur[k] = v);
+              }
+
+              final capNow = caps.firstWhere((c) => c.$1 == cur['caps'], orElse: () => caps[0]).$2;
+              return EguiColumn(children: [
+                DRow('Character Spacing', DStepper(value: (cur['tracking'] as num?)?.toDouble() ?? 0, min: -50, max: 200, suffix: ' %', onChanged: (v) => set('tracking', v))),
+                DRow('Baseline', DCombo<int>(width: 130, text: switch (cur['script']) { 1 => 'Superscript', -1 => 'Subscript', _ => 'Default' }, items: () => [DChoice('Default', 0), DChoice('Superscript', 1), DChoice('Subscript', -1)], onPick: (v) => set('script', v))),
+                DRow('Capitalization', DCombo<String>(width: 130, text: capNow, items: () => [for (final c in caps) DChoice(c.$2, c.$1, on: c.$2 == capNow)], onPick: (v) => set('caps', v))),
+              ]);
+            });
+          }),
+        ),
+      ]),
       DRow('Character Styles', DCombo<int>(width: 150, text: 'None', items: () => [DChoice('None', -1), for (final c in chars) DChoice(c['name'] as String, c['id'] as int)], onPick: (id) => put('charStyle', id < 0 ? null : id))),
       DRow('Text Color', DColorWell(color: s['color'] == null ? Colors.black : colorOf(s['color']), onChanged: (c) => put('color', [c.r, c.g, c.b, c.a]))),
       ...dSection('Alignment'),
-      DIconSegments(n: 4, selected: s['align'] as int?, onPick: (i) => put('align', i), draw: (c, r, i, col) => TextPane._alignIcon(c, r, i, col)),
+      DIconSegments.icons(const [DIcon.alignLeft, DIcon.alignCenter, DIcon.alignRight, DIcon.alignJustify], selected: s['align'] as int?, onPick: (i) => put('align', i)),
       const DSpace(6),
-      DIconSegments(n: 2, selected: null, onPick: (i) => put('indent', i == 0 ? -1 : 1), draw: (c, r, i, col) {
-        final p = Paint()
-          ..strokeWidth = 1.3
-          ..style = PaintingStyle.stroke
-          ..color = col;
-        final ctr = r.center;
-        for (var k = 0; k < 3; k++) {
-          final y = ctr.dy - 4 + k * 4;
-          c.drawLine(Offset(ctr.dx - 3, y), Offset(ctr.dx + 8, y), p);
-        }
-        final ax = ctr.dx - 7, d = i == 0 ? -1.0 : 1.0;
-        c.drawPath(Path()..moveTo(ax - 2 * d, ctr.dy - 3)..lineTo(ax + 2 * d, ctr.dy)..lineTo(ax - 2 * d, ctr.dy + 3), p);
-      }),
+      DIconSegments.icons(const [DIcon.outdent, DIcon.indent], selected: null, onPick: (i) => put('indent', i == 0 ? -1 : 1)),
       const DSpace(6),
-      DIconSegments(n: 3, selected: s['valign'] as int? ?? 0, onPick: (i) => put('valign', i), draw: (c, r, i, col) {
-        final p = Paint()
-          ..strokeWidth = 1.5
-          ..color = col;
-        final y = switch (i) { 0 => r.top + 8, 1 => r.center.dy - 3, _ => r.bottom - 14 };
-        c.drawLine(Offset(r.center.dx - 8, y), Offset(r.center.dx + 8, y), p);
-        c.drawLine(Offset(r.center.dx - 8, y + 5), Offset(r.center.dx + 5, y + 5), p);
-      }),
+      DIconSegments.icons(const [DIcon.vTop, DIcon.vMiddle, DIcon.vBottom], selected: s['valign'] as int? ?? 0, onPick: (i) => put('valign', i)),
       if (s['lines'] != null) ...[
         ...dSection('Spacing'),
         DRow('Lines', DStepper(value: n('lines', 1), step: 0.1, decimals: 2, min: 0.1, max: 10, onChanged: (v) => put('lines', v))),

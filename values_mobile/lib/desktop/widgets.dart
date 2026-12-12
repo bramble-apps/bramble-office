@@ -44,6 +44,12 @@ class _InCard extends InheritedWidget {
 /// between cards.
 const kTouchRow = 50.0, kTouchRadius = 18.0, kTouchPad = 14.0, kTouchGap = 12.0;
 
+/// A touch stepper's width (its value pill and − | +): the font options button under it the same.
+const kTouchStepperW = 152.0;
+
+/// A compact touch stepper's width (− value + in one pill).
+const kCompactStepperW = 104.0;
+
 /// The touch inspector's colours: the pane behind the cards, a card, a control's fill on a card.
 Color touchBackground(Look look) => look.light ? Color.lerp(look.panel, Colors.black, 0.05)! : look.panel;
 Color touchCard(Look look) => look.light ? Color.lerp(look.panel, Colors.white, 0.85)! : Color.lerp(look.panel, Colors.white, 0.08)!;
@@ -573,42 +579,66 @@ class DCombo<T> extends StatelessWidget {
 
 /// objinsp segmented: tabs (radius 16) or seg_small (7), 32 tall, then 10 points.
 class DSegmented extends StatelessWidget {
-  const DSegmented({super.key, required this.labels, required this.cur, required this.onPick, this.radius = 7, this.after = 10});
+  const DSegmented({super.key, required this.labels, required this.cur, required this.onPick, this.radius = 7, this.after = 10, this.scroll = false});
   final List<String> labels;
   final int cur;
   final void Function(int) onPick;
   final double radius;
 
+  /// Touch: when the labels don't fit the width (a phone's Settings tabs), each part takes its
+  /// label's width and the row scrolls sideways (the chosen one brought into view).
+  final bool scroll;
+
   /// The space segmented() leaves after itself (0 in a row: there it's room at the right).
   final double after;
   Widget _touch(BuildContext context, Look look) {
-    // touch: 40 tall, the tabs a full pill, seg_small 12-point corners; no space after it in a card
+    // touch: 40 tall, the tabs a full pill, seg_small 12-point corners; no space after it in a
+    // card. As the desktop's: the chosen part (and a pressed one) fills its whole part, thin
+    // lines between the parts not chosen.
     final r = radius >= 12 ? 20.0 : 12.0;
     final glass = look.glass && radius >= 12;
+    Widget part(int i) => _Press(
+          onTap: () => onPick(i),
+          builder: (down) {
+            final sel = cur == i;
+            return CustomPaint(
+              painter: _SegCell(look, r, on: sel, down: down, line: !glass && i > 0 && !sel && cur != i - 1, lineInset: 12, separator: look.separator),
+              child: Center(child: Text(labels[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(15, sel ? Colors.white : look.text))),
+            );
+          },
+        );
+    if (scroll) {
+      return LayoutBuilder(builder: (context, bc) {
+        final style = Look.font(15, look.text);
+        final widths = [for (final l in labels) (TextPainter(text: TextSpan(text: l, style: style), textDirection: TextDirection.ltr, maxLines: 1)..layout()).width + 28];
+        final total = widths.fold(0.0, (a, b) => a + b);
+        if (!bc.hasBoundedWidth || total <= bc.maxWidth) return _touchFixed(context, look, r, glass, part);
+        return Column(mainAxisSize: MainAxisSize.min, children: [
+          _ScrollToChosen(
+            index: cur,
+            widths: widths,
+            child: Container(
+              height: 40,
+              decoration: glass ? null : BoxDecoration(color: touchFill(look), borderRadius: BorderRadius.circular(r)),
+              child: Row(children: [for (var i = 0; i < labels.length; i++) SizedBox(width: widths[i], child: part(i))]),
+            ),
+          ),
+          SizedBox(height: math.min(after, 12)),
+        ]);
+      });
+    }
+    return _touchFixed(context, look, r, glass, part);
+  }
+
+  Widget _touchFixed(BuildContext context, Look look, double r, bool glass, Widget Function(int) part) {
     return Column(mainAxisSize: MainAxisSize.min, children: [
       CustomPaint(
         painter: glass ? _FnPainter((c, s) => paintGlass(c, Offset.zero & s, r, look)) : null,
         child: Container(
           height: 40,
-          // (in a card the card is the track: only the chosen segment is filled)
+          // (in a card the card is the track)
           decoration: glass || _InCard.of(context) ? null : BoxDecoration(color: touchFill(look), borderRadius: BorderRadius.circular(r)),
-          child: Row(children: [
-            for (var i = 0; i < labels.length; i++)
-              Expanded(
-                child: _Press(
-                  onTap: () => onPick(i),
-                  builder: (down) {
-                    final sel = cur == i;
-                    return Container(
-                      margin: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(color: sel ? look.accent : (down ? look.hover : null), borderRadius: BorderRadius.circular(r - 3)),
-                      alignment: Alignment.center,
-                      child: Text(labels[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(15, sel ? Colors.white : look.text)),
-                    );
-                  },
-                ),
-              ),
-          ]),
+          child: Row(children: [for (var i = 0; i < labels.length; i++) Expanded(child: part(i))]),
         ),
       ),
       SizedBox(height: _InCard.of(context) ? 0 : math.min(after, 12)),
@@ -633,17 +663,11 @@ class DSegmented extends StatelessWidget {
                 onTap: () => onPick(i),
                 builder: (down) {
                   final sel = cur == i;
-                  return Stack(children: [
-                    if (i > 0 && !sel && cur != i - 1) Positioned(left: 0, top: 8, bottom: 8, child: Container(width: 1, color: look.gray(0x55))),
-                    Positioned.fill(
-                      child: Container(
-                        margin: EdgeInsets.all(sel ? 1 : 2),
-                        decoration: BoxDecoration(color: sel ? look.accent : (down ? look.gray(0x40) : null), borderRadius: BorderRadius.circular(radius - (sel ? 1 : 2))),
-                        alignment: Alignment.center,
-                        child: Text(labels[i], maxLines: 1, style: Look.font(14, sel ? Colors.white : look.text)),
-                      ),
-                    ),
-                  ]);
+                  // (the chosen part over its whole part, its border too; a press the same)
+                  return CustomPaint(
+                    painter: _SegCell(look, radius, on: sel, down: down, line: !(look.glass && radius >= 12) && i > 0 && !sel && cur != i - 1, lineInset: 8, separator: look.gray(0x55)),
+                    child: Center(child: Text(labels[i], maxLines: 1, style: Look.font(14, sel ? Colors.white : look.text))),
+                  );
                 },
               ),
             ),
@@ -654,24 +678,109 @@ class DSegmented extends StatelessWidget {
   }
 }
 
-/// objinsp::icon_segments: 30 tall, radius 7, an icon drawn in each part.
+/// A row that scrolls sideways, keeping the chosen part (its index; the parts' widths) in view.
+class _ScrollToChosen extends StatefulWidget {
+  const _ScrollToChosen({required this.index, required this.widths, required this.child});
+  final int index;
+  final List<double> widths;
+  final Widget child;
+  @override
+  State<_ScrollToChosen> createState() => _ScrollToChosenState();
+}
+
+class _ScrollToChosenState extends State<_ScrollToChosen> {
+  final _c = ScrollController();
+
+  void _show() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_c.hasClients) return;
+        final x0 = widget.widths.take(widget.index).fold(0.0, (a, b) => a + b);
+        final x1 = x0 + widget.widths[widget.index];
+        final p = _c.position;
+        final to = x0 < p.pixels ? x0 : (x1 > p.pixels + p.viewportDimension ? x1 - p.viewportDimension : p.pixels);
+        if (to != p.pixels) _c.animateTo(to.clamp(0.0, p.maxScrollExtent), duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+      });
+
+  @override
+  void initState() {
+    super.initState();
+    _show();
+  }
+
+  @override
+  void didUpdateWidget(_ScrollToChosen old) {
+    super.didUpdateWidget(old);
+    if (old.index != widget.index) _show();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(controller: _c, scrollDirection: Axis.horizontal, child: widget.child);
+}
+
+/// One part of a segmented control, as objinsp's segmented and theme::seg_cell draw it: the
+/// chosen part (or a pressed one) filled over its whole part, no outline; a thin line at its
+/// left between parts not chosen. `joinLeft` / `joinRight`: B I U S's neighbouring "on" parts
+/// join into one run, square where they meet, a one-pixel half see-through white line between.
+class _SegCell extends CustomPainter {
+  _SegCell(this.look, this.radius, {required this.on, required this.down, this.line = false, this.lineInset = 8, required this.separator, this.joinLeft = false, this.joinRight = false});
+  final Look look;
+  final double radius, lineInset;
+  final bool on, down, line, joinLeft, joinRight;
+  final Color separator;
+
+  @override
+  void paint(Canvas c, Size s) {
+    final r = Offset.zero & s;
+    final rl = Radius.circular(joinLeft ? 0 : radius), rr = Radius.circular(joinRight ? 0 : radius);
+    if (on) {
+      c.drawRRect(RRect.fromRectAndCorners(r, topLeft: rl, bottomLeft: rl, topRight: rr, bottomRight: rr), Paint()..color = look.accent);
+      if (joinLeft) {
+        final views = WidgetsBinding.instance.platformDispatcher.views;
+        final ppp = views.isEmpty ? 1.0 : views.first.devicePixelRatio;
+        c.drawLine(Offset(0.5 / ppp, 0), Offset(0.5 / ppp, s.height), Paint()
+          ..strokeWidth = 1 / ppp
+          ..color = const Color.fromARGB(120, 255, 255, 255));
+      }
+    } else if (down) {
+      c.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(radius)), Paint()..color = look.hover);
+    }
+    if (line && !on) c.drawLine(Offset(0.5, lineInset), Offset(0.5, s.height - lineInset), Paint()..color = separator);
+  }
+
+  @override
+  bool shouldRepaint(_SegCell o) => o.on != on || o.down != down || o.line != line || o.joinLeft != joinLeft || o.joinRight != joinRight || o.look.accent != look.accent || o.radius != radius;
+}
+
+/// objinsp::icon_segments: 24 tall (the Mac's control height; 44 in the touch inspector),
+/// radius 7, an icon drawn in each part (drawPanelIcon: the icon font's); the chosen part (or a
+/// pressed one) fills its whole part, thin lines between the parts not chosen.
 class DIconSegments extends StatelessWidget {
-  const DIconSegments({super.key, required this.n, required this.selected, required this.draw, required this.onPick, this.height = 30});
+  const DIconSegments({super.key, required this.n, required this.selected, required this.draw, required this.onPick, this.height = 24});
   final int n;
   final int? selected;
   final void Function(Canvas c, Rect r, int i, Color col) draw;
   final void Function(int) onPick;
   final double height;
+
+  /// A row of the icon font's icons (Format panel size).
+  factory DIconSegments.icons(List<DIcon> icons, {Key? key, required int? selected, required void Function(int) onPick}) =>
+      DIconSegments(key: key, n: icons.length, selected: selected, onPick: onPick, draw: (c, r, i, col) => drawPanelIcon(c, r, icons[i], col, size: r.height >= 40 ? kPanelIconTouch : kPanelIcon));
+
   @override
   Widget build(BuildContext context) {
     final look = LookScope.of(context);
     final touch = TouchScope.of(context);
-    // (touch, in a card: the card is the track, no lines between the parts, only the chosen
-    // one filled, as iPad Pages' alignment row)
+    // (touch, in a card: the card is the track)
     final flat = touch && _InCard.of(context);
+    final rad = touch ? 14.0 : 7.0;
     return Container(
       height: touch ? 44 : height,
-      decoration: flat ? null : BoxDecoration(color: touch ? touchFill(look) : look.gray(0x33), borderRadius: BorderRadius.circular(touch ? 14 : 7)),
+      decoration: flat ? null : BoxDecoration(color: touch ? touchFill(look) : look.gray(0x33), borderRadius: BorderRadius.circular(rad)),
       child: Row(children: [
         for (var i = 0; i < n; i++)
           Expanded(
@@ -679,20 +788,121 @@ class DIconSegments extends StatelessWidget {
               onTap: () => onPick(i),
               builder: (down) {
                 final sel = selected == i;
-                return Stack(children: [
-                  if (!flat && i > 0 && !sel && selected != i - 1) Positioned(left: 0, top: touch ? 12 : 8, bottom: touch ? 12 : 8, child: Container(width: 1, color: touch ? look.separator : look.gray(0x55))),
-                  Positioned.fill(
-                    child: Container(
-                      margin: flat ? const EdgeInsets.symmetric(horizontal: 3, vertical: 4) : EdgeInsets.all(touch ? 3 : (sel ? 1 : 2)),
-                      decoration: BoxDecoration(color: sel ? look.accent : (down ? (touch ? look.hover : look.gray(0x40)) : null), borderRadius: BorderRadius.circular(touch ? 11 : (sel ? 6 : 5))),
-                      child: CustomPaint(painter: _FnPainter((c, s) => draw(c, Offset.zero & s, i, sel ? Colors.white : look.text))),
-                    ),
-                  ),
-                ]);
+                return CustomPaint(
+                  painter: _SegCell(look, rad, on: sel, down: down, line: i > 0 && !sel && selected != i - 1, lineInset: touch ? 12 : 6, separator: touch ? look.separator : look.gray(0x55)),
+                  child: CustomPaint(painter: _FnPainter((c, s) => draw(c, Offset.zero & s, i, sel ? Colors.white : look.text)), size: Size.infinite),
+                );
               },
             ),
           ),
       ]),
+    );
+  }
+}
+
+/// A segmented control where several parts can be on (B I U S), the Mac's way
+/// (theme::seg_cell): an "on" part fills its whole part in the accent, neighbouring "on" parts
+/// join into one run with a thin half see-through white line between them, thin grey lines
+/// between parts that are off; pressing an "off" part fills its whole part too.
+class DToggleSegments extends StatelessWidget {
+  const DToggleSegments({super.key, required this.icons, required this.on, required this.onTap});
+  final List<DIcon> icons;
+  final List<bool> on;
+  final void Function(int i) onTap;
+  @override
+  Widget build(BuildContext context) {
+    final look = LookScope.of(context);
+    final touch = TouchScope.of(context);
+    final rad = touch ? 12.0 : 7.0;
+    return Container(
+      height: touch ? 40 : 24,
+      decoration: BoxDecoration(color: touch ? touchFill(look) : look.gray(0x33), borderRadius: BorderRadius.circular(rad)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (var i = 0; i < icons.length; i++)
+          Expanded(
+            child: _Press(
+              onTap: () => onTap(i),
+              builder: (down) => CustomPaint(
+                painter: _SegCell(look, rad,
+                    on: on[i],
+                    down: down,
+                    joinLeft: on[i] && i > 0 && on[i - 1],
+                    joinRight: on[i] && i < icons.length - 1 && on[i + 1],
+                    line: i > 0 && !on[i] && !on[i - 1],
+                    lineInset: touch ? 10 : 6,
+                    separator: touch ? look.separator : look.gray(0x55)),
+                child: CustomPaint(painter: _FnPainter((c, s) => drawPanelIcon(c, Offset.zero & s, icons[i], on[i] ? Colors.white : look.text, size: touch ? kPanelIconTouch : kPanelIcon)), size: Size.infinite),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+/// The font options button (objinsp gear_button): the gear icon and a chevron, the pair
+/// centred in the button; as wide as the size stepper beside the row above.
+class DGearButton extends StatelessWidget {
+  const DGearButton({super.key, required this.onTap});
+  final void Function(BuildContext ctx) onTap;
+  @override
+  Widget build(BuildContext context) {
+    final touch = TouchScope.of(context);
+    return Builder(
+      builder: (ctx) => DButton(
+        width: touch ? kTouchStepperW : 82,
+        height: touch ? 40 : 24,
+        // (a control's fill in a card too, as B I U S beside it)
+        fill: touch ? touchFill(LookScope.of(ctx)) : null,
+        onTap: () => onTap(ctx),
+        child: Builder(builder: (ctx) {
+          final col = DefaultTextStyle.of(ctx).style.color ?? LookScope.of(ctx).text;
+          final sz = touch ? kPanelIconTouch : kPanelIcon;
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            CustomPaint(size: Size(sz, sz), painter: _FnPainter((c, s) => drawPanelIcon(c, Offset.zero & s, DIcon.fontGear, col, size: sz))),
+            const SizedBox(width: 4),
+            CustomPaint(size: Size.square(touch ? 11 : 9), painter: _FnPainter((c, s) => drawIcon(c, Offset.zero & s, DIcon.chevronDown, col))),
+          ]);
+        }),
+      ),
+    );
+  }
+}
+
+/// Number fields side by side, each named in small bold type under its field (theme
+/// captioned_steppers: the Mac's indents, "First / Left / Right", "Bullet / Text"). With a
+/// `lead` label ("Indents:") the fields sit at the right of the row after it; without one they
+/// spread across the row.
+class DCaptionedSteppers extends StatelessWidget {
+  const DCaptionedSteppers({super.key, this.lead, required this.fields, this.suffix = ' pt', this.enabled = true});
+  final String? lead;
+
+  /// (name, value, min, max, on change)
+  final List<(String, double, double, double, void Function(double))> fields;
+  final String suffix;
+  final bool enabled;
+  @override
+  Widget build(BuildContext context) {
+    final look = LookScope.of(context);
+    final touch = TouchScope.of(context);
+    Widget one((String, double, double, double, void Function(double)) f) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          DStepper(value: f.$2, min: f.$3, max: f.$4, suffix: suffix, compact: true, onChanged: f.$5),
+          SizedBox(height: touch ? 2 : 1),
+          SizedBox(
+            width: touch ? kCompactStepperW : 64,
+            child: Text(f.$1, textAlign: TextAlign.center, maxLines: 1, style: Look.font(touch ? 12.5 : 11, enabled ? look.text : look.textDim, bold: true)),
+          ),
+        ]);
+    final row = Row(children: [
+      if (lead != null) ...[DLabel(lead!), const Spacer()],
+      for (final (i, f) in fields.indexed) ...[
+        if (i > 0) lead != null ? SizedBox(width: touch ? 10 : 6) : const Spacer(),
+        one(f),
+      ],
+    ]);
+    return Opacity(
+      opacity: enabled ? 1 : 0.5,
+      child: IgnorePointer(ignoring: !enabled, child: Padding(padding: EdgeInsets.symmetric(vertical: touch ? 4 : 0), child: row)),
     );
   }
 }
@@ -817,11 +1027,15 @@ class DToggle extends StatelessWidget {
 
 /// theme::disclosure: a space, a line, "⌄ Title" in bold (28 tall), an optional swatch.
 class DDisclosure extends StatelessWidget {
-  const DDisclosure({super.key, required this.title, required this.open, required this.onToggle, this.swatch, this.swatchNone = false});
+  const DDisclosure({super.key, required this.title, required this.open, required this.onToggle, this.swatch, this.swatchNone = false, this.trailing});
   final String title;
   final bool open, swatchNone;
   final Color? swatch;
   final VoidCallback onToggle;
+
+  /// A control on the heading's line at its right, half the row wide, shown open or shut
+  /// (Bullets & Lists' list style pop-up).
+  final Widget? trailing;
   @override
   Widget build(BuildContext context) {
     final look = LookScope.of(context);
@@ -834,6 +1048,7 @@ class DDisclosure extends StatelessWidget {
           height: 44,
           child: Row(children: [
             Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(16, look.text, bold: true))),
+            if (trailing != null) ...[Expanded(child: trailing!), const SizedBox(width: 12)],
             if (swatch != null || swatchNone) ...[
               Container(
                 width: 56,
@@ -854,6 +1069,7 @@ class DDisclosure extends StatelessWidget {
       const SizedBox(height: 4),
       const DSeparator(),
       const SizedBox(height: 6),
+      LayoutBuilder(builder: (ctx, bc) => Stack(children: [
       GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onToggle,
@@ -883,6 +1099,8 @@ class DDisclosure extends StatelessWidget {
           })),
         ),
       ),
+      if (trailing != null) Positioned(right: 0, top: 2, bottom: 2, width: (bc.maxWidth / 2).roundToDouble(), child: trailing!),
+      ])),
     ]);
   }
 }
@@ -890,8 +1108,11 @@ class DDisclosure extends StatelessWidget {
 /// theme::stepper: an 64 × 24 number field and ⌃⌄ arrows (82 × 26 in all). Tapping the field
 /// edits it in place, as egui's DragValue.
 class DStepper extends StatefulWidget {
-  const DStepper({super.key, required this.value, required this.onChanged, this.step = 1, this.min = -1e9, this.max = 1e9, this.suffix = '', this.decimals = 0});
+  const DStepper({super.key, required this.value, required this.onChanged, this.step = 1, this.min = -1e9, this.max = 1e9, this.suffix = '', this.decimals = 0, this.compact = false});
   final double value, step, min, max;
+
+  /// Touch: one narrow pill, − value + (fields side by side, DCaptionedSteppers).
+  final bool compact;
   final String suffix;
   final int decimals;
   final void Function(double) onChanged;
@@ -932,8 +1153,60 @@ class _DStepperState extends State<DStepper> {
     _f.requestFocus();
   }
 
+  /// Touch, compact: − value + in one pill, [kCompactStepperW] wide.
+  Widget _compact(Look look) {
+    Widget sign(double dir) => _Press(
+          onTap: () => widget.onChanged((widget.value + widget.step * dir).clamp(widget.min, widget.max)),
+          builder: (down) => Container(
+            width: 28,
+            decoration: BoxDecoration(color: down ? look.hover : null, borderRadius: BorderRadius.horizontal(left: Radius.circular(dir < 0 ? 17 : 0), right: Radius.circular(dir > 0 ? 17 : 0))),
+            child: CustomPaint(painter: _FnPainter((c, s) {
+              final ctr = s.center(Offset.zero);
+              final p = Paint()
+                ..strokeWidth = 1.6
+                ..strokeCap = StrokeCap.round
+                ..color = look.text;
+              c.drawLine(ctr - const Offset(5, 0), ctr + const Offset(5, 0), p);
+              if (dir > 0) c.drawLine(ctr - const Offset(0, 5), ctr + const Offset(0, 5), p);
+            })),
+          ),
+        );
+    return Container(
+      width: kCompactStepperW,
+      height: 34,
+      decoration: BoxDecoration(color: touchFill(look), borderRadius: BorderRadius.circular(17), border: _editing ? Border.all(color: look.accent, width: 1.5) : null),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        sign(-1),
+        Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _edit,
+            child: Center(
+              child: _editing
+                  ? TextField(
+                      controller: _c,
+                      focusNode: _f,
+                      textAlign: TextAlign.center,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                      style: Look.font(14, look.text),
+                      cursorColor: look.accent,
+                      decoration: const InputDecoration(isDense: true, border: InputBorder.none, contentPadding: EdgeInsets.zero),
+                      onSubmitted: (_) => _commit(),
+                      onTapOutside: (_) => _commit(),
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,\- a-z%]'))],
+                    )
+                  : FittedBox(fit: BoxFit.scaleDown, child: Text(_fmt(widget.value), maxLines: 1, style: Look.font(14, look.text))),
+            ),
+          ),
+        ),
+        sign(1),
+      ]),
+    );
+  }
+
   /// Touch: the value in a pill (tap to type it), then − | + in another (iPad Pages' Size row).
   Widget _touch(Look look) {
+    if (widget.compact) return _compact(look);
     final fill = touchFill(look);
     Widget half(double dir) => Expanded(
           child: _Press(
@@ -1077,7 +1350,10 @@ List<Color> colorPresets() {
   return out;
 }
 
-/// colors.rs color_well: the swatch (its presets popover) joined to a colour-wheel button.
+/// colors.rs color_well (the Mac's well): one capsule, the colour filling its left part (a tap:
+/// the presets in a compact popover, its arrow pointing at the colour), then the colour-wheel
+/// button (the Colors window on this well's colour). The desktop's 64 × 20; the touch
+/// inspector's taller, its parts touch-sized.
 class DColorWell extends StatelessWidget {
   const DColorWell({super.key, required this.color, required this.onChanged, this.width = 64, this.onWheel});
   final Color color;
@@ -1096,65 +1372,63 @@ class DColorWell extends StatelessWidget {
       }
       // the wheel: the Colors window edits this well's colour
       final wheel = onWheel ?? () => WellTarget.current.value = WellTarget(ctx, color, onChanged);
-      if (TouchScope.of(ctx)) {
-        // touch (iPad Pages' Text Color row): a wide swatch pill and a chevron; its presets
-        // popover holds the wheel too
-        return _Press(
-          onTap: () async {
-            final c = await _presets(ctx, _rectOf(ctx), color, wheel: wheel);
-            if (c != null) onChanged(c.withValues(alpha: color.a));
-          },
-          builder: (down) => Opacity(
-            opacity: down ? 0.6 : 1,
-            child: SizedBox(
-              height: 44,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Container(
-                  width: math.max(width, 88),
-                  height: 30,
-                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(15), border: Border.all(color: look.separator)),
-                  child: ClipRRect(borderRadius: BorderRadius.circular(15), child: CustomPaint(size: Size.infinite, painter: _FnPainter((c, s) => _swatch(c, s, color)))),
-                ),
-                const SizedBox(width: 10),
-                CustomPaint(size: const Size(8, 14), painter: TouchChevron(look.textDim)),
-              ]),
-            ),
-          ),
-        );
-      }
-      const h = 24.0, r = 4.0;
-      return SizedBox(
-        width: width,
+      final touch = TouchScope.of(ctx);
+      final h = touch ? 32.0 : 20.0, w = touch ? math.max(width, 96.0) : width, rad = touch ? 9.0 : 6.0;
+      final well = SizedBox(
+        width: w,
         height: h,
         child: Container(
-          // (one capsule in the control fill, no outline: color_well paints weak_bg_fill only)
-          decoration: BoxDecoration(color: look.control, borderRadius: BorderRadius.circular(6)),
-          child: Row(children: [
+          decoration: BoxDecoration(color: touch ? touchFill(look) : look.control, borderRadius: BorderRadius.circular(rad)),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(
-              child: GestureDetector(
-                onTap: () async {
-                  final c = await _presets(ctx, _rectOf(ctx), color);
-                  if (c != null) onChanged(c.withValues(alpha: color.a));
-                },
-                child: Container(
-                  margin: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(r), border: Border.all(color: const Color.fromARGB(60, 0, 0, 0))),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(r),
-                    // (a see-through colour over a checkerboard, as colors.rs checker_rounded)
-                    child: CustomPaint(size: Size.infinite, painter: _FnPainter((c, s) => _swatch(c, s, color))),
-                  ),
+              child: Builder(
+                builder: (sctx) => _Press(
+                  onTap: () async {
+                    final c = await _presets(sctx, _rectOf(sctx), color, touch: touch);
+                    if (c != null) onChanged(c.withValues(alpha: color.a));
+                  },
+                  builder: (down) => CustomPaint(painter: _FnPainter((c, s) {
+                    final r = Offset.zero & s;
+                    final rr = RRect.fromRectAndCorners(r, topLeft: Radius.circular(rad), bottomLeft: Radius.circular(rad));
+                    c.save();
+                    c.clipRRect(rr);
+                    _swatch(c, s, color);
+                    c.restore();
+                    c.drawRRect(rr.deflate(0.5), Paint()
+                      ..style = PaintingStyle.stroke
+                      ..strokeWidth = 1
+                      ..color = const Color.fromARGB(60, 0, 0, 0));
+                    // pressed: the pop-up arrow at its right, white in a see-through dark circle
+                    if (down) {
+                      final cc = Offset(s.width - h / 2, s.height / 2);
+                      c.drawCircle(cc, h * 0.325, Paint()..color = const Color.fromARGB(110, 0, 0, 0));
+                      drawIcon(c, Rect.fromCenter(center: cc + const Offset(0, 0.5), width: h * 0.45, height: h * 0.45), DIcon.chevronDown, Colors.white);
+                    }
+                  })),
                 ),
               ),
             ),
-            GestureDetector(
-              // the wheel button
+            _Press(
               onTap: wheel,
-              child: SizedBox(width: 24, height: h, child: CustomPaint(painter: _FnPainter((c, s) => _wheel(c, s.center(Offset.zero), 8)))),
+              builder: (down) => Container(
+                width: h,
+                decoration: BoxDecoration(color: down ? look.hover : null, borderRadius: BorderRadius.horizontal(right: Radius.circular(rad))),
+                child: CustomPaint(painter: _FnPainter((c, s) {
+                  final ctr = s.center(Offset.zero);
+                  // the suite's colour wheel (white at its centre), as the toolbar's Colors
+                  drawIcon(c, Rect.fromCenter(center: ctr, width: h * 0.93, height: h * 0.93), DIcon.palette, Colors.white);
+                  c.drawCircle(ctr, h * 0.35, Paint()
+                    ..style = PaintingStyle.stroke
+                    ..strokeWidth = 1
+                    ..color = const Color.fromARGB(60, 0, 0, 0));
+                })),
+              ),
             ),
           ]),
         ),
       );
+      // (touch: a 44-point row to tap in)
+      return touch ? SizedBox(height: 44, child: Center(widthFactor: 1, child: well)) : well;
     });
   }
 
@@ -1172,74 +1446,63 @@ class DColorWell extends StatelessWidget {
     c.drawRect(Offset.zero & s, Paint()..color = color);
   }
 
-  /// The colour wheel's icon.
-  static void _wheel(Canvas c, Offset ctr, double wr) {
-    for (var k = 0; k < 24; k++) {
-      final a0 = k / 24 * 2 * math.pi, a1 = (k + 1) / 24 * 2 * math.pi;
-      c.drawPath(Path()..addPolygon([ctr, ctr + Offset(math.cos(a0), -math.sin(a0)) * wr, ctr + Offset(math.cos(a1), -math.sin(a1)) * wr], true), Paint()..color = HSVColor.fromAHSV(1, k / 24 * 360, 0.85, 1).toColor());
-    }
-    c.drawCircle(ctr, wr, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = const Color.fromARGB(60, 0, 0, 0));
-  }
-
-  /// The presets popover; given `wheel` (touch), a Colors… row under the swatches opens it.
-  Future<Color?> _presets(BuildContext ctx, Rect anchor, Color cur, {VoidCallback? wheel}) {
+  /// The presets popover (colors.rs): a compact grid of twelve columns 3 points apart under the
+  /// well, its arrow pointing at the pop-up arrow on the colour, no wider than the screen.
+  Future<Color?> _presets(BuildContext ctx, Rect anchor, Color cur, {bool touch = false}) {
     final look = LookScope.of(ctx);
     final ps = colorPresets();
     // (touch: 22-point swatches)
-    final k = wheel != null ? 22.0 : 16.0;
+    final cell = touch ? 22.0 : 16.0;
+    const cols = 12, gap = 3.0, pad = 8.0, beak = 7.0;
+    final rows = (ps.length + cols - 1) ~/ cols;
+    final w = cols * cell + (cols - 1) * gap + 2 * pad, h = rows * cell + (rows - 1) * gap + 2 * pad;
     return showDialog<Color>(
       context: ctx,
       barrierColor: Colors.transparent,
       builder: (d) {
         final screen = MediaQuery.of(d).size;
-        final w = 12 * k + 11 * 3 + 12.0, h = 6 * k + 5 * 3 + 12.0 + (wheel != null ? 50 : 0);
-        var top = anchor.bottom + 2;
-        if (top + h > screen.height) top = anchor.top - h - 2;
+        final tip = Offset(anchor.right - anchor.height / 2, anchor.bottom + 2);
+        final below = tip.dy + beak + h <= screen.height - 6;
+        final left = (tip.dx - w + 24).clamp(6.0, math.max(6.0, screen.width - w - 6)).toDouble();
+        final top = below ? tip.dy : anchor.top - 2 - beak - h;
+        final bx = (tip.dx - left).clamp(14.0, w - 14.0);
         return Stack(children: [
           Positioned(
-            left: (anchor.right - w).clamp(8.0, screen.width - w - 8),
+            left: left,
             top: top,
-            child: Material(
-              color: look.panel,
-              elevation: 8,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6), side: BorderSide(color: look.windowStroke)),
-              child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: SizedBox(
-                  width: w - 12,
-                  height: h - 12,
-                  child: Wrap(spacing: 3, runSpacing: 3, children: [
-                    if (wheel != null)
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          Navigator.of(d).pop();
-                          wheel();
-                        },
-                        child: SizedBox(
-                          width: w - 12,
-                          height: 44,
-                          child: Row(children: [
-                            const SizedBox(width: 6),
-                            CustomPaint(size: const Size(22, 22), painter: _FnPainter((c, s) => _wheel(c, s.center(Offset.zero), 11))),
-                            const SizedBox(width: 12),
-                            Text('Colors…', style: Look.font(16, look.text)),
-                          ]),
-                        ),
-                      ),
+            child: CustomPaint(
+              painter: _FnPainter((c, s) {
+                final body = Rect.fromLTWH(0, below ? beak : 0, w, h);
+                c.drawRRect(RRect.fromRectAndRadius(body.shift(const Offset(0, 3)).inflate(2), const Radius.circular(10)), Paint()
+                  ..color = const Color.fromARGB(40, 0, 0, 0)
+                  ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+                final shape = Path()..addRRect(RRect.fromRectAndRadius(body, const Radius.circular(9)));
+                final ty = below ? 0.0 : h + beak, by = below ? beak + 1 : h - 1;
+                shape.addPolygon([Offset(bx - beak - 1, by), Offset(bx, ty), Offset(bx + beak + 1, by)], true);
+                c.drawPath(shape, Paint()..color = look.panel);
+                c.drawPath(
+                    Path.combine(PathOperation.union, Path()..addRRect(RRect.fromRectAndRadius(body.deflate(0.5), const Radius.circular(9))), Path()..addPolygon([Offset(bx - beak - 0.5, by - (below ? 0.5 : -0.5)), Offset(bx, ty + (below ? 0.5 : -0.5)), Offset(bx + beak + 0.5, by - (below ? 0.5 : -0.5))], true)),
+                    Paint()
+                      ..style = PaintingStyle.stroke
+                      ..strokeWidth = 1
+                      ..color = look.windowStroke);
+              }),
+              child: SizedBox(
+                width: w,
+                height: h + beak,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(pad, pad + (below ? beak : 0), pad, pad + (below ? 0 : beak)),
+                  child: Wrap(spacing: gap, runSpacing: gap, children: [
                     for (final c in ps)
                       GestureDetector(
                         onTap: () => Navigator.of(d).pop(c),
                         child: Container(
-                          width: k,
-                          height: k,
+                          width: cell,
+                          height: cell,
                           decoration: BoxDecoration(
                             color: c,
-                            borderRadius: BorderRadius.circular(2),
-                            border: Border.all(color: c.toARGB32() & 0xFFFFFF == cur.toARGB32() & 0xFFFFFF ? look.accent : const Color.fromARGB(50, 0, 0, 0), width: c.toARGB32() & 0xFFFFFF == cur.toARGB32() & 0xFFFFFF ? 2 : 1),
+                            borderRadius: BorderRadius.circular(3),
+                            border: c.toARGB32() & 0xFFFFFF == cur.toARGB32() & 0xFFFFFF ? Border.all(color: look.accent, width: 2, strokeAlign: BorderSide.strokeAlignOutside) : Border.all(color: const Color.fromARGB(50, 0, 0, 0)),
                           ),
                         ),
                       ),

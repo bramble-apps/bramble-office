@@ -159,24 +159,10 @@ class _TextPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final look = LookScope.of(context);
     final fonts = [for (final f in (s['fonts'] as List? ?? const [])) f as String];
     final family = s['family'] as String? ?? '';
-    Widget toggle(String k, String label, TextStyle style) {
-      final on = s[k] == true;
-      return Expanded(
-        child: GestureDetector(
-          onTap: () => ins.set('text.$k', !on),
-          child: Container(
-            height: 40,
-            margin: const EdgeInsets.symmetric(horizontal: 3),
-            decoration: BoxDecoration(color: on ? look.accent : touchFill(look), borderRadius: BorderRadius.circular(10)),
-            alignment: Alignment.center,
-            child: Text(label, style: style.copyWith(color: on ? const Color(0xFFFFFFFF) : look.text)),
-          ),
-        ),
-      );
-    }
+    final states = [s['bold'] == true, s['italic'] == true, s['underline'] == true, s['strike'] == true];
+    const keys = ['bold', 'italic', 'underline', 'strike'];
 
     return _cards([
       _titled('Font', DCard(children: [
@@ -189,60 +175,22 @@ class _TextPane extends StatelessWidget {
           items: () => [for (final f in fonts) DChoice(f, f, on: f == family)],
           onPick: (f) => ins.set('text.family', f),
         ),
-        DRow('Size', DStepper(value: _n(s['size'], 12), min: 1, max: 1638, suffix: ' pt', onChanged: (v) => ins.set('text.size', v))),
+        // B I U S (neighbouring "on" parts joined into one accent run) as wide as the row's
+        // left part, the size stepper at its right (kn-app inspector, the Mac's columns)
         Row(children: [
-          toggle('bold', 'B', Look.font(16, look.text).copyWith(fontWeight: FontWeight.w700)),
-          toggle('italic', 'I', Look.font(16, look.text).copyWith(fontStyle: FontStyle.italic)),
-          toggle('underline', 'U', Look.font(16, look.text).copyWith(decoration: TextDecoration.underline)),
-          toggle('strike', 'S', Look.font(16, look.text).copyWith(decoration: TextDecoration.lineThrough)),
+          Expanded(child: DToggleSegments(icons: const [DIcon.bold, DIcon.italic, DIcon.underline, DIcon.strike], on: states, onTap: (i) => ins.set('text.${keys[i]}', !states[i]))),
+          const SizedBox(width: 8),
+          DStepper(value: _n(s['size'], 12), min: 1, max: 1638, suffix: ' pt', onChanged: (v) => ins.set('text.size', v)),
         ]),
         DRow('Color', DColorWell(color: colorOf(s['color'], Colors.black), onChanged: (c) => ins.set('text.color', colorTo(c)))),
       ])),
       _titled('Alignment', DCard(children: [
-        DIconSegments(n: 4, selected: (s['align'] as num?)?.toInt(), onPick: (i) => ins.set('text.align', i), draw: _alignIcon),
-        DIconSegments(n: 3, selected: (s['valign'] as num?)?.toInt(), onPick: (i) => ins.set('text.valign', i), draw: _valignIcon),
+        DIconSegments.icons(const [DIcon.alignLeft, DIcon.alignCenter, DIcon.alignRight, DIcon.alignJustify], selected: (s['align'] as num?)?.toInt(), onPick: (i) => ins.set('text.align', i)),
+        DIconSegments.icons(const [DIcon.vTop, DIcon.vMiddle, DIcon.vBottom], selected: (s['valign'] as num?)?.toInt(), onPick: (i) => ins.set('text.valign', i)),
         DRow('Line Spacing', DStepper(value: _n(s['spacing'], 1), min: 0.5, max: 5, step: 0.1, decimals: 1, onChanged: (v) => ins.set('text.spacing', v))),
       ])),
     ]);
   }
-}
-
-/// Lines drawn left, centred, right or justified.
-void _alignIcon(Canvas c, Rect r, int i, Color col) {
-  final p = Paint()
-    ..color = col
-    ..strokeWidth = 1.6
-    ..strokeCap = StrokeCap.round;
-  final w = r.width * 0.5, x0 = r.center.dx - w / 2;
-  for (var k = 0; k < 4; k++) {
-    final y = r.center.dy - 6 + k * 4;
-    final lw = i == 3 || k.isEven ? w : w * 0.6;
-    final x = switch (i) {
-      1 => r.center.dx - lw / 2,
-      2 => x0 + w - lw,
-      _ => x0,
-    };
-    c.drawLine(Offset(x, y), Offset(x + lw, y), p);
-  }
-}
-
-/// A box with its lines at the top, the middle or the bottom.
-void _valignIcon(Canvas c, Rect r, int i, Color col) {
-  final p = Paint()
-    ..color = col
-    ..strokeWidth = 1
-    ..strokeCap = StrokeCap.round;
-  final box = Rect.fromCenter(center: r.center, width: 18, height: 16);
-  c.drawLine(box.topLeft, box.topRight, p);
-  c.drawLine(box.bottomLeft, box.bottomRight, p);
-  final y0 = switch (i) {
-    0 => box.top + 4,
-    1 => box.center.dy - 2,
-    _ => box.bottom - 8,
-  };
-  p.strokeWidth = 1.6;
-  c.drawLine(Offset(box.left + 3, y0), Offset(box.right - 3, y0), p);
-  c.drawLine(Offset(box.left + 5, y0 + 4), Offset(box.right - 5, y0 + 4), p);
 }
 
 // ------------------------------------------------------------------ Format: the slide

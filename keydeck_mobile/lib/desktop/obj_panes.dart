@@ -147,9 +147,10 @@ class _PresetsState extends State<_Presets> {
     final pages = (widget.presets.length + 5) ~/ 6;
     _page = _page.clamp(0, pages - 1);
     final image = widget.kind == 'Image Styles';
+    // (the style pagers' carets: the icon font's)
     Widget arrow(String t, bool on, VoidCallback f) => GestureDetector(
           onTap: on ? f : null,
-          child: SizedBox(width: 24, height: 60, child: Center(child: Text(t, style: Look.font(26, on ? look.text : look.textDim)))),
+          child: SizedBox(width: 24, height: 60, child: Center(child: DesktopIcon(t == '‹' ? DIcon.caretLeft : DIcon.caretRight, size: kPanelIconTouch, color: on ? look.text : look.textDim))),
         );
     return Column(children: [
       LayoutBuilder(builder: (ctx, box) {
@@ -295,9 +296,15 @@ class _ArrangePaneState extends State<ArrangePane> {
                 SizedBox(
                   height: 44,
                   child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    for (final (k, (_, c, top)) in pair.indexed) ...[
+                    for (final (k, (_, c, _)) in pair.indexed) ...[
                       if (k > 0) Center(child: Container(width: 1, height: 22, color: look.separator)),
-                      Expanded(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => cmd(c), child: CustomPaint(painter: _LayerIcon(top, look.text)))),
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => cmd(c),
+                          child: CustomPaint(painter: _FnPaint((cv, sz) => drawPanelIcon(cv, Offset.zero & sz, const {'Send to Back': DIcon.layerBack, 'Bring to Front': DIcon.layerFront, 'Send Backward': DIcon.layerBackward, 'Bring Forward': DIcon.layerForward}[c]!, look.text, size: kPanelIconTouch))),
+                        ),
+                      ),
                     ],
                   ]),
                 ),
@@ -344,9 +351,9 @@ class _ArrangePaneState extends State<ArrangePane> {
         DStepper(value: d('angle').roundToDouble(), min: 0, max: 359, suffix: '°', onChanged: (a) => put('geometry', {'angle': a})),
       ])),
       lock(DRow('Flip', Row(mainAxisSize: MainAxisSize.min, children: [
-        DButton(width: 52, onTap: () => put('geometry', {'vflip': true}), child: const Text('⇅')),
+        DButton(width: 52, onTap: () => put('geometry', {'vflip': true}), child: const DIconBox(DIcon.flipV, size: kPanelIconTouch)),
         const SizedBox(width: 8),
-        DButton(width: 52, onTap: () => put('geometry', {'hflip': true}), child: const Text('⇆')),
+        DButton(width: 52, onTap: () => put('geometry', {'hflip': true}), child: const DIconBox(DIcon.flipH, size: kPanelIconTouch)),
       ]))),
       const DSeparator(),
       Row(children: [
@@ -361,28 +368,6 @@ class _ArrangePaneState extends State<ArrangePane> {
       ]),
     ]);
   }
-}
-
-class _LayerIcon extends CustomPainter {
-  _LayerIcon(this.top, this.col);
-  final bool top;
-  final Color col;
-  @override
-  void paint(Canvas c, Size size) {
-    final ctr = size.center(Offset.zero);
-    for (var k = 0; k < 3; k++) {
-      final y = ctr.dy - 5 + k * 4;
-      final path = Path()..addPolygon([Offset(ctr.dx - 8, y), Offset(ctr.dx, y - 3.5), Offset(ctr.dx + 8, y), Offset(ctr.dx, y + 3.5)], true);
-      final solid = (top && k == 0) || (!top && k == 2);
-      c.drawPath(path, solid ? (Paint()..color = col) : (Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
-        ..color = col));
-    }
-  }
-
-  @override
-  bool shouldRepaint(_LayerIcon o) => o.col != col;
 }
 
 /// The rotation dial: drag round it to rotate (objinsp arrange).
