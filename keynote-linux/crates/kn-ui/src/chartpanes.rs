@@ -169,10 +169,12 @@ pub fn chart_tab_labeled(ui: &mut egui::Ui, doc: &mut Document, h: &mut History,
     ui.horizontal(|ui| {
         let names: Vec<String> = fonts.iter().map(|f| f.to_string()).collect();
         font_pick = theme::font_combo(ui, "chart-font", &cur_font, &names, 150.0);
-        if ui.button(RichText::new("A").size(11.0)).on_hover_text("Smaller").clicked() {
+        // (the suite's A− and A+ icons, as the toolbar's Smaller and Bigger)
+        let icon = |i| RichText::new(crate::icons::text(i)).family(egui::FontFamily::Name(crate::icons::FAMILY.into())).size(crate::icons::PANEL);
+        if ui.button(icon(crate::icons::Icon::Smaller)).on_hover_text("Smaller").clicked() {
             scale = 1.0 / 1.11;
         }
-        if ui.button(RichText::new("A").size(16.0)).on_hover_text("Bigger").clicked() {
+        if ui.button(icon(crate::icons::Icon::Bigger)).on_hover_text("Bigger").clicked() {
             scale = 1.11;
         }
     });

@@ -206,7 +206,9 @@ pub fn gallery_panel(app: &mut App, ui: &mut egui::Ui, d: &Drawable) {
         }
     });
     ui.horizontal(|ui| {
-        if ui.button(" + ").on_hover_text("Add images to the gallery").clicked() {
+        let add = ui.button(RichText::new(" + ").color(Color32::TRANSPARENT));
+        crate::objinsp::paint_icon(ui, &add, kn_ui::icons::Icon::Plus);
+        if add.on_hover_text("Add images to the gallery").clicked() {
             let files = crate::app::file_dialog(|d| d.add_filter("Pictures", media::IMAGE_EXT).set_title("Choose Pictures for the Gallery").pick_files()).unwrap_or_default();
             let pics: Vec<(Vec<u8>, String)> = files.iter().filter_map(|p| Some((std::fs::read(p).ok()?, p.file_name()?.to_string_lossy().to_string()))).collect();
             if !pics.is_empty() {
@@ -215,7 +217,9 @@ pub fn gallery_panel(app: &mut App, ui: &mut egui::Ui, d: &Drawable) {
                 }
             }
         }
-        if ui.add_enabled(items.len() > 1, egui::Button::new(" − ")).on_hover_text("Remove the selected image").clicked() {
+        let remove = ui.add_enabled(items.len() > 1, egui::Button::new(RichText::new(" − ").color(Color32::TRANSPARENT)));
+        crate::objinsp::paint_icon(ui, &remove, kn_ui::icons::Icon::Minus);
+        if remove.on_hover_text("Remove the selected image").clicked() {
             change = Some(Box::new(move |doc, h| {
                 doc.remove_gallery_image(h, id, shown);
             }));

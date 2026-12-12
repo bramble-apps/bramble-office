@@ -4,6 +4,7 @@
 #![allow(clippy::too_many_lines)]
 
 use egui::{Color32, RichText};
+use kn_ui::icons::Icon;
 use kn_ui::theme;
 use pg_core::kn_format::ObjId;
 use pg_core::kn_model;
@@ -302,27 +303,19 @@ pub fn cell_panel(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
                         let (rect, resp) = ui.allocate_exact_size(egui::vec2(30.0, 26.0), egui::Sense::click());
                         let p = ui.painter();
                         p.rect_filled(rect, 4.0, if on { theme::ACCENT() } else if resp.hovered() { kn_ui::usertheme::color("control-hover-bg", theme::gray(0x48)) } else { kn_ui::usertheme::color("control-bg", theme::gray(0x38)) });
-                        // a 2x2 grid with the edges it sets drawn bold
-                        let b = egui::Rect::from_center_size(rect.center(), egui::vec2(14.0, 14.0));
-                        let thin = egui::Stroke::new(1.0, kn_ui::usertheme::color("icon-color", theme::gray(0x80)));
-                        let bold = egui::Stroke::new(2.0, if on { kn_ui::usertheme::color("text", Color32::WHITE) } else { kn_ui::usertheme::color("text", theme::gray(0xee)) });
-                        let (l, rr, tp, bt, cx, cy) = (b.min.x, b.max.x, b.min.y, b.max.y, b.center().x, b.center().y);
-                        let lines = [
-                            ([egui::pos2(l, tp), egui::pos2(rr, tp)], matches!(e, BorderEdges::All | BorderEdges::Outside | BorderEdges::Top)),
-                            ([egui::pos2(l, bt), egui::pos2(rr, bt)], matches!(e, BorderEdges::All | BorderEdges::Outside | BorderEdges::Bottom)),
-                            ([egui::pos2(l, tp), egui::pos2(l, bt)], matches!(e, BorderEdges::All | BorderEdges::Outside | BorderEdges::Left)),
-                            ([egui::pos2(rr, tp), egui::pos2(rr, bt)], matches!(e, BorderEdges::All | BorderEdges::Outside | BorderEdges::Right)),
-                            ([egui::pos2(l, cy), egui::pos2(rr, cy)], matches!(e, BorderEdges::All | BorderEdges::Inside | BorderEdges::Middle)),
-                            ([egui::pos2(cx, tp), egui::pos2(cx, bt)], matches!(e, BorderEdges::All | BorderEdges::Inside | BorderEdges::Center)),
-                        ];
-                        for (seg, _) in &lines {
-                            p.line_segment(*seg, thin);
-                        }
-                        for (seg, strong) in &lines {
-                            if *strong {
-                                p.line_segment(*seg, bold);
-                            }
-                        }
+                        let ink = if on { kn_ui::usertheme::color("text", Color32::WHITE) } else { kn_ui::usertheme::color("text", theme::gray(0xee)) };
+                        let icon = match e {
+                            BorderEdges::All => Icon::BorderAll,
+                            BorderEdges::Inside => Icon::BorderInside,
+                            BorderEdges::Outside => Icon::BorderOutside,
+                            BorderEdges::Left => Icon::BorderLeft,
+                            BorderEdges::Center => Icon::BorderCenter,
+                            BorderEdges::Right => Icon::BorderRight,
+                            BorderEdges::Top => Icon::BorderTop,
+                            BorderEdges::Middle => Icon::BorderMiddle,
+                            BorderEdges::Bottom => Icon::BorderBottom,
+                        };
+                        kn_ui::icons::panel(p, rect, icon, ink);
                         if resp.clicked() {
                             edges = Some(e);
                             picked = true;
@@ -476,8 +469,12 @@ pub fn table_panel(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
         let mut save = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            let arrow = |ui: &mut egui::Ui, text: &str, on: bool| ui.add_sized([arrow_w, cell.y * 2.0], egui::Button::new(RichText::new(text).size(20.0).color(if on { theme::TEXT() } else { theme::TEXT_DIM().gamma_multiply(0.4) })).frame(false)).clicked() && on;
-            if arrow(ui, "‹", page > 0) {
+            let arrow = |ui: &mut egui::Ui, icon: kn_ui::icons::Icon, on: bool| {
+                let b = ui.add_sized([arrow_w, cell.y * 2.0], egui::Button::new("").frame(false));
+                kn_ui::icons::panel(ui.painter(), b.rect, icon, if on { theme::TEXT() } else { theme::TEXT_DIM().gamma_multiply(0.4) });
+                b.clicked() && on
+            };
+            if arrow(ui, kn_ui::icons::Icon::CaretLeft, page > 0) {
                 page -= 1;
             }
             ui.vertical(|ui| {
@@ -506,7 +503,7 @@ pub fn table_panel(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
                                 let p = ui.painter();
                                 let line = egui::Stroke::new(1.2, if resp.hovered() { theme::ACCENT() } else { theme::TEXT_DIM() });
                                 p.extend(egui::Shape::dashed_line(&[thumb.left_top(), thumb.right_top(), thumb.right_bottom(), thumb.left_bottom(), thumb.left_top()], line, 4.0, 3.0));
-                                theme::centered(p, thumb.center(), "+", egui::FontId::proportional(26.0), line.color);
+                                kn_ui::icons::panel(p, thumb, kn_ui::icons::Icon::Plus, line.color);
                                 if resp.on_hover_text("Save this table's look as a new style").clicked() {
                                     save = true;
                                 }
@@ -515,7 +512,7 @@ pub fn table_panel(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
                     });
                 }
             });
-            if arrow(ui, "›", page + 1 < pages) {
+            if arrow(ui, kn_ui::icons::Icon::CaretRight, page + 1 < pages) {
                 page += 1;
             }
         });
@@ -598,12 +595,16 @@ pub fn table_panel(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
         let size = app.wb.as_ref().map(|w| &w.doc).map(|doc| doc.table_font_size(id)).unwrap_or(12.0);
         ui.label(format!("Table Font Size  {size:.0} pt"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.add(egui::Button::new(RichText::new("A").size(16.0)).min_size(egui::vec2(32.0, 24.0))).on_hover_text("Bigger").clicked() {
+            let big = ui.add(egui::Button::new("").min_size(egui::vec2(32.0, 24.0)));
+            crate::objinsp::paint_icon(ui, &big, kn_ui::icons::Icon::Bigger);
+            if big.on_hover_text("Bigger").clicked() {
                 cmd = Some(Box::new(move |doc, h| {
                     doc.bump_table_font_size(h, id, 1.0);
                 }));
             }
-            if ui.add(egui::Button::new(RichText::new("A").size(11.0)).min_size(egui::vec2(32.0, 24.0))).on_hover_text("Smaller").clicked() {
+            let small = ui.add(egui::Button::new("").min_size(egui::vec2(32.0, 24.0)));
+            crate::objinsp::paint_icon(ui, &small, kn_ui::icons::Icon::Smaller);
+            if small.on_hover_text("Smaller").clicked() {
                 cmd = Some(Box::new(move |doc, h| {
                     doc.bump_table_font_size(h, id, -1.0);
                 }));
@@ -635,27 +636,15 @@ pub fn table_panel(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(40.0, 30.0), egui::Sense::click());
                 let p = ui.painter();
                 p.rect_filled(rect, 5.0, if on { theme::ACCENT() } else if resp.hovered() { kn_ui::usertheme::color("control-hover-bg", theme::gray(0x48)) } else { kn_ui::usertheme::color("control-bg", theme::gray(0x38)) });
-                let b = egui::Rect::from_center_size(rect.center(), egui::vec2(20.0, 16.0));
-                let thin = egui::Stroke::new(1.0, kn_ui::usertheme::color("icon-color", theme::gray(0x90)));
-                let bold = egui::Stroke::new(2.0, if on { kn_ui::usertheme::color("text", Color32::WHITE) } else { kn_ui::usertheme::color("text", theme::gray(0xee)) });
-                p.rect_stroke(b, 1.0, thin, egui::StrokeKind::Inside);
-                let (x1, x2, y1, y2) = (b.min.x + b.width() / 3.0, b.min.x + 2.0 * b.width() / 3.0, b.min.y + b.height() / 3.0, b.min.y + 2.0 * b.height() / 3.0);
-                let line = |p: &egui::Painter, a: egui::Pos2, z: egui::Pos2, strong: bool| {
-                    p.line_segment([a, z], if strong { bold } else { thin });
+                let ink = if on { kn_ui::usertheme::color("text", Color32::WHITE) } else { kn_ui::usertheme::color("text", theme::gray(0xee)) };
+                let icon = match g {
+                    Gridline::BodyRows => Icon::BorderMiddle,
+                    Gridline::BodyColumns => Icon::BorderCenter,
+                    Gridline::HeaderRow => Icon::BorderTop,
+                    Gridline::HeaderColumn => Icon::BorderLeft,
+                    Gridline::Footer => Icon::BorderBottom,
                 };
-                match g {
-                    Gridline::BodyRows => {
-                        line(p, egui::pos2(b.min.x, y1), egui::pos2(b.max.x, y1), true);
-                        line(p, egui::pos2(b.min.x, y2), egui::pos2(b.max.x, y2), true);
-                    }
-                    Gridline::BodyColumns => {
-                        line(p, egui::pos2(x1, b.min.y), egui::pos2(x1, b.max.y), true);
-                        line(p, egui::pos2(x2, b.min.y), egui::pos2(x2, b.max.y), true);
-                    }
-                    Gridline::HeaderRow => line(p, egui::pos2(b.min.x, y1), egui::pos2(b.max.x, y1), true),
-                    Gridline::HeaderColumn => line(p, egui::pos2(x1, b.min.y), egui::pos2(x1, b.max.y), true),
-                    Gridline::Footer => line(p, egui::pos2(b.min.x, y2), egui::pos2(b.max.x, y2), true),
-                }
+                kn_ui::icons::panel(p, rect, icon, ink);
                 if resp.on_hover_text(tip).clicked() {
                     cmd = Some(Box::new(move |doc, h| {
                         doc.set_table_gridline(h, id, g, !on);

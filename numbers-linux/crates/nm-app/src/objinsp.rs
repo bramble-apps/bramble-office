@@ -91,16 +91,13 @@ fn image_panel(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
     let name = i.data_id.and_then(|did| app.wb.as_ref().map(|w| &w.doc).and_then(|doc| doc.data_name(did)).map(shown_file_name)).unwrap_or_else(|| "Image".into());
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 18.0), egui::Sense::hover());
-        kn_ui::icons::draw(ui.painter(), r, kn_ui::icons::Icon::File, theme::TEXT_DIM());
+        kn_ui::icons::draw(ui.painter(), r, kn_ui::icons::Icon::FileMissing, theme::TEXT_DIM());
         ui.add(egui::Label::new(name).truncate());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (r, resp) = ui.allocate_exact_size(egui::vec2(32.0, 24.0), egui::Sense::click());
             ui.painter().rect_filled(r, 6.0, if resp.hovered() { kn_ui::usertheme::color("control-hover-bg", theme::gray(0x48)) } else { kn_ui::usertheme::color("control-bg", theme::gray(0x38)) });
-            // a folder: replace the picture with another file
-            let f = egui::Rect::from_center_size(r.center(), egui::vec2(14.0, 10.0));
-            let st = egui::Stroke::new(1.2, theme::TEXT());
-            ui.painter().rect_stroke(f, 1.5, st, egui::StrokeKind::Inside);
-            ui.painter().line_segment([f.left_top() + egui::vec2(0.0, 2.0), f.left_top() + egui::vec2(5.0, 2.0)], st);
+            // replace the picture with another file
+            kn_ui::icons::panel(ui.painter(), r, kn_ui::icons::Icon::Replace, theme::TEXT());
             if resp.on_hover_text("Replace…").clicked() {
                 app.replace_target = Some(id);
                 app.pick_image();
@@ -109,36 +106,23 @@ fn image_panel(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
     });
     ui.separator();
     // two tiles, an icon over its label
-    let tile = |ui: &mut egui::Ui, rect: egui::Rect, label: &str, on: bool, draw: &dyn Fn(&egui::Painter, egui::Pos2, egui::Stroke)| -> bool {
+    let tile = |ui: &mut egui::Ui, rect: egui::Rect, label: &str, on: bool, icon: kn_ui::icons::Icon| -> bool {
         let resp = ui.interact(rect, ui.scope_id().with(("img-tile", label)), egui::Sense::click());
         let fill = if on { theme::ACCENT() } else if resp.hovered() { kn_ui::usertheme::color("control-hover-bg", theme::gray(0x48)) } else { kn_ui::usertheme::color("control-bg", theme::gray(0x38)) };
         ui.painter().rect_filled(rect, 6.0, fill);
-        draw(ui.painter(), rect.center() - egui::vec2(0.0, 8.0), egui::Stroke::new(1.4, theme::TEXT()));
+        kn_ui::icons::panel(ui.painter(), egui::Rect::from_center_size(rect.center() - egui::vec2(0.0, 8.0), egui::vec2(kn_ui::icons::PANEL, kn_ui::icons::PANEL)), icon, theme::TEXT());
         ui.painter().text(rect.center() + egui::vec2(0.0, 11.0), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(12.5), theme::TEXT());
         resp.clicked()
-    };
-    let crop = |p: &egui::Painter, c: egui::Pos2, st: egui::Stroke| {
-        p.line_segment([c + egui::vec2(-4.0, -8.0), c + egui::vec2(-4.0, 4.0)], st);
-        p.line_segment([c + egui::vec2(-4.0, 4.0), c + egui::vec2(8.0, 4.0)], st);
-        p.line_segment([c + egui::vec2(-8.0, -4.0), c + egui::vec2(4.0, -4.0)], st);
-        p.line_segment([c + egui::vec2(4.0, -4.0), c + egui::vec2(4.0, 8.0)], st);
-    };
-    let auto = |p: &egui::Painter, c: egui::Pos2, st: egui::Stroke| {
-        let r = egui::Rect::from_center_size(c, egui::vec2(14.0, 12.0));
-        for (a, b) in [(r.left_top(), egui::vec2(4.0, 0.0)), (r.left_top(), egui::vec2(0.0, 4.0)), (r.right_top(), egui::vec2(-4.0, 0.0)), (r.right_top(), egui::vec2(0.0, 4.0)), (r.left_bottom(), egui::vec2(4.0, 0.0)), (r.left_bottom(), egui::vec2(0.0, -4.0)), (r.right_bottom(), egui::vec2(-4.0, 0.0)), (r.right_bottom(), egui::vec2(0.0, -4.0))] {
-            p.line_segment([a, a + b], st);
-        }
-        p.rect_stroke(r.shrink(3.5), 1.0, st, egui::StrokeKind::Inside);
     };
     let editing = app.mask_edit == Some(id);
     let (row, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 46.0), egui::Sense::hover());
     let half = (row.width() - 8.0) / 2.0;
     let left = egui::Rect::from_min_size(row.min, egui::vec2(half, row.height()));
     let right = egui::Rect::from_min_size(row.min + egui::vec2(half + 8.0, 0.0), egui::vec2(half, row.height()));
-    if tile(ui, left, if editing { "Done" } else { "Edit Mask" }, editing, &crop) {
+    if tile(ui, left, if editing { "Done" } else { "Edit Mask" }, editing, kn_ui::icons::Icon::Mask) {
         app.command(ui.ctx(), "Edit Mask");
     }
-    if tile(ui, right, "Auto Crop", false, &auto) {
+    if tile(ui, right, "Auto Crop", false, kn_ui::icons::Icon::AutoCrop) {
         app.command(ui.ctx(), "Auto Crop");
     }
     ui.add_space(6.0);
@@ -180,7 +164,7 @@ fn image_panel(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
         done = true;
     }
     let ar = ui.put(adj, egui::Button::new(""));
-    kn_ui::icons::draw(ui.painter(), egui::Rect::from_center_size(adj.center(), egui::vec2(16.0, 16.0)), kn_ui::icons::Icon::Sliders, theme::TEXT());
+    kn_ui::icons::panel(ui.painter(), adj, kn_ui::icons::Icon::Sliders, theme::TEXT());
     if ar.on_hover_text("Adjust Image").clicked() {
         app.notify("Adjust Image isn't available yet.");
     }
@@ -315,7 +299,9 @@ pub(crate) fn fill_editor(ui: &mut egui::Ui, salt: &str, fill: &Fill, doc: Optio
                     t = n;
                     changed = true;
                 }
-                if ui.button("⇄").on_hover_text("Reverse colours").clicked() {
+                let rev = ui.button(RichText::new("⇄").color(Color32::TRANSPARENT));
+                icon_over(ui, &rev, kn_ui::icons::Icon::Reverse);
+                if rev.on_hover_text("Reverse colours").clicked() {
                     std::mem::swap(&mut f, &mut t);
                     changed = true;
                 }
@@ -521,7 +507,9 @@ fn advanced_gradient_editor(ui: &mut egui::Ui, salt: &str, stops: &[(f32, Color,
             rad = true;
             commit = true;
         }
-        if ui.button("⇄").on_hover_text("Reverse").clicked() {
+        let rev = ui.button(RichText::new("⇄").color(Color32::TRANSPARENT));
+        icon_over(ui, &rev, kn_ui::icons::Icon::Reverse);
+        if rev.on_hover_text("Reverse").clicked() {
             work = work.iter().rev().enumerate().map(|(i, s)| (1.0 - s.0, s.1, 1.0 - work.get(work.len().wrapping_sub(i + 2)).map(|p| p.2).unwrap_or(0.5))).collect();
             commit = true;
         }
@@ -622,7 +610,7 @@ fn style(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
                 let key = ui.scope_id().with("preset-page");
                 let mut page = ui.data(|m| m.get_temp::<usize>(key)).unwrap_or(0).min(pages - 1);
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(page > 0, egui::Button::new(RichText::new("‹").size(22.0)).frame(false)).clicked() {
+                    if pager(ui, page > 0, kn_ui::icons::Icon::CaretLeft).clicked() {
                         page -= 1;
                     }
                     // leave room for the › arrow and spacing so the row fits the panel exactly
@@ -662,7 +650,7 @@ fn style(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
                             });
                         }
                     });
-                    if ui.add_enabled(page + 1 < pages, egui::Button::new(RichText::new("›").size(22.0)).frame(false)).clicked() {
+                    if pager(ui, page + 1 < pages, kn_ui::icons::Icon::CaretRight).clicked() {
                         page += 1;
                     }
                 });
@@ -684,7 +672,7 @@ fn style(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
             let key = ui.scope_id().with("image-preset-page");
             let mut page = ui.data(|m| m.get_temp::<usize>(key)).unwrap_or(0).min(pages - 1);
             ui.horizontal(|ui| {
-                if ui.add_enabled(page > 0, egui::Button::new(RichText::new("‹").size(22.0)).frame(false)).clicked() {
+                if pager(ui, page > 0, kn_ui::icons::Icon::CaretLeft).clicked() {
                     page -= 1;
                 }
                 let w = ui.available_width() - 40.0;
@@ -727,7 +715,7 @@ fn style(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
                         });
                     }
                 });
-                if ui.add_enabled(page + 1 < pages, egui::Button::new(RichText::new("›").size(22.0)).frame(false)).clicked() {
+                if pager(ui, page + 1 < pages, kn_ui::icons::Icon::CaretRight).clicked() {
                     page += 1;
                 }
             });
@@ -1095,7 +1083,7 @@ pub(crate) fn text(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
             }
         });
         // ⚙ advanced options (Keynote's gear menu)
-        let gear = ui.add_sized([96.0, 30.0], egui::Button::new("⚙ ⌄"));
+        let gear = gear_button(ui, 96.0);
         egui::Popup::menu(&gear).show(|ui| {
             ui.set_min_width(220.0);
             let mut tracking = run.tracking * 100.0;
@@ -1178,37 +1166,13 @@ pub(crate) fn text(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
             Align::Right => 2,
             Align::Justify => 3,
         };
-        let pick = icon_segments(ui, "align", 4, Some(cur), |pt, r, i, col| {
-            let st = egui::Stroke::new(1.5, col);
-            let c = r.center();
-            for (k, len) in [(0, 16.0), (1, 10.0), (2, 16.0), (3, 10.0)] {
-                let y = c.y - 6.0 + k as f32 * 4.0;
-                let len = if i == 3 { 16.0 } else { len };
-                let (x0, x1) = match i {
-                    0 => (c.x - 8.0, c.x - 8.0 + len),
-                    1 => (c.x - len / 2.0, c.x + len / 2.0),
-                    2 => (c.x + 8.0 - len, c.x + 8.0),
-                    _ => (c.x - 8.0, c.x + 8.0),
-                };
-                pt.line_segment([egui::pos2(x0, y), egui::pos2(x1, y)], st);
-            }
-        });
+        let pick = icon_segments(ui, "align", 4, Some(cur), align_icon);
         if let Some(i) = pick.filter(|i| *i != cur) {
             changes.push(("Alignment", TextProp::Align([Align::Left, Align::Center, Align::Right, Align::Justify][i])));
         }
         ui.add_space(4.0);
         // indent: decrease / increase list level
-        if let Some(i) = icon_segments(ui, "indent", 2, None, |pt, r, i, col| {
-            let st = egui::Stroke::new(1.3, col);
-            let c = r.center();
-            for k in 0..3 {
-                let y = c.y - 4.0 + k as f32 * 4.0;
-                pt.line_segment([egui::pos2(c.x - 3.0, y), egui::pos2(c.x + 8.0, y)], st);
-            }
-            let ax = c.x - 7.0;
-            let dir = if i == 0 { -1.0 } else { 1.0 };
-            pt.line(vec![egui::pos2(ax - 2.0 * dir, c.y - 3.0), egui::pos2(ax + 2.0 * dir, c.y), egui::pos2(ax - 2.0 * dir, c.y + 3.0)], st);
-        }) {
+        if let Some(i) = icon_segments(ui, "indent", 2, None, indent_icon) {
             command = Some(if i == 0 { "Decrease Indent Level" } else { "Increase Indent Level" });
         }
         ui.add_space(4.0);
@@ -1219,20 +1183,7 @@ pub(crate) fn text(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
         VAlign::Middle => 1,
         VAlign::Bottom => 2,
     };
-    if let Some(i) = icon_segments(ui, "valign", 3, Some(vcur), |pt, r, i, col| {
-        let st = egui::Stroke::new(1.5, col);
-        let c = r.center();
-        let bar_y = [c.y - 7.0, c.y, c.y + 7.0][i];
-        pt.line_segment([egui::pos2(c.x - 7.0, bar_y), egui::pos2(c.x + 7.0, bar_y)], st);
-        match i {
-            0 => pt.line(vec![egui::pos2(c.x, c.y + 7.0), egui::pos2(c.x, c.y - 5.0), egui::pos2(c.x - 3.5, c.y - 1.5), egui::pos2(c.x, c.y - 5.0), egui::pos2(c.x + 3.5, c.y - 1.5)], st),
-            1 => {
-                pt.line(vec![egui::pos2(c.x, c.y - 7.0), egui::pos2(c.x, c.y - 2.0)], st);
-                pt.line(vec![egui::pos2(c.x, c.y + 7.0), egui::pos2(c.x, c.y + 2.0)], st)
-            }
-            _ => pt.line(vec![egui::pos2(c.x, c.y - 7.0), egui::pos2(c.x, c.y + 5.0), egui::pos2(c.x - 3.5, c.y + 1.5), egui::pos2(c.x, c.y + 5.0), egui::pos2(c.x + 3.5, c.y + 1.5)], st),
-        };
-    }) {
+    if let Some(i) = icon_segments(ui, "valign", 3, Some(vcur), valign_icon) {
         if i != vcur {
             changes.push(("Vertical Alignment", TextProp::VAlign([VAlign::Top, VAlign::Middle, VAlign::Bottom][i])));
         }
@@ -1295,35 +1246,23 @@ pub(crate) fn arrange(app: &mut App, ui: &mut egui::Ui, selected: &[kn_model::Dr
     let d = &selected[0];
     ui.set_max_width(ui.available_width());
     let mut command: Option<&str> = None;
-    // layer buttons: stacked-squares icons, label below
-    let layer_icon = |p: &egui::Painter, c: egui::Pos2, top: bool, col: Color32| {
-        // three stacked diamonds; the highlighted one (front/back) drawn solid
-        for k in 0..3 {
-            let y = c.y - 5.0 + k as f32 * 4.0;
-            let pts = vec![egui::pos2(c.x - 8.0, y), egui::pos2(c.x, y - 3.5), egui::pos2(c.x + 8.0, y), egui::pos2(c.x, y + 3.5)];
-            let solid = (top && k == 0) || (!top && k == 2);
-            if solid {
-                p.add(egui::Shape::convex_polygon(pts, col, egui::Stroke::NONE));
-            } else {
-                p.add(egui::Shape::closed_line(pts, egui::Stroke::new(1.1, col)));
-            }
-        }
-    };
+    // layer buttons: an icon each, label below
+    use kn_ui::icons::Icon;
     ui.horizontal(|ui| {
         let half = (ui.available_width() - 16.0) / 2.0;
-        for pair in [[("Back", "Send to Back", false), ("Front", "Bring to Front", true)], [("Backward", "Send Backward", false), ("Forward", "Bring Forward", true)]] {
+        for pair in [[("Back", "Send to Back", Icon::LayerBack), ("Front", "Bring to Front", Icon::LayerFront)], [("Backward", "Send Backward", Icon::LayerBackward), ("Forward", "Bring Forward", Icon::LayerForward)]] {
             // top-down inside the row: the button pair, then room for the captions below it
             ui.allocate_ui_with_layout(egui::vec2(half, 52.0), egui::Layout::top_down(egui::Align::Min), |ui| {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(half, 30.0), egui::Sense::hover());
                 ui.painter().rect_filled(rect, 7.0, kn_ui::usertheme::color("control-bg", theme::gray(0x33)));
                 let w = rect.width() / 2.0;
-                for (i, (label, cmd, top)) in pair.iter().enumerate() {
+                for (i, (label, cmd, icon)) in pair.iter().enumerate() {
                     let r = egui::Rect::from_min_size(egui::pos2(rect.min.x + w * i as f32, rect.min.y), egui::vec2(w, rect.height()));
                     let resp = ui.interact(r, ui.scope_id().with(("layer", *label)), egui::Sense::click());
                     if resp.hovered() {
                         ui.painter().rect_filled(r.shrink(2.0), 5.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x44)));
                     }
-                    layer_icon(ui.painter(), r.center(), *top, theme::TEXT());
+                    kn_ui::icons::panel(ui.painter(), r, *icon, theme::TEXT());
                     theme::centered(ui.painter(), egui::pos2(r.center().x, rect.max.y + 10.0), *label, egui::FontId::new(12.0, egui::FontFamily::Name("bold".into())), theme::TEXT());
                     if resp.clicked() {
                         command = Some(cmd);
@@ -1411,10 +1350,14 @@ pub(crate) fn arrange(app: &mut App, ui: &mut egui::Ui, selected: &[kn_model::Dr
             });
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
-                    if ui.add_sized([34.0, 26.0], egui::Button::new("⇅")).on_hover_text("Flip Vertically").clicked() {
+                    let flip = ui.add_sized([34.0, 26.0], egui::Button::new(""));
+                    icon_over(ui, &flip, kn_ui::icons::Icon::FlipV);
+                    if flip.on_hover_text("Flip Vertically").clicked() {
                         g.vflip = !g.vflip;
                     }
-                    if ui.add_sized([34.0, 26.0], egui::Button::new("⇆")).on_hover_text("Flip Horizontally").clicked() {
+                    let flip = ui.add_sized([34.0, 26.0], egui::Button::new(""));
+                    icon_over(ui, &flip, kn_ui::icons::Icon::FlipH);
+                    if flip.on_hover_text("Flip Horizontally").clicked() {
                         g.hflip = !g.hflip;
                     }
                 });
@@ -1522,7 +1465,8 @@ pub(crate) fn bius(ui: &mut egui::Ui, id: &str, run: &kn_model::CharStyle) -> Op
     p.rect_stroke(rect, 7.0, egui::Stroke::new(1.0, theme::SEPARATOR()), egui::StrokeKind::Inside);
     let cw = rect.width() / 4.0;
     let mut out = None;
-    for (i, (lab, on)) in ["B", "I", "U", "S"].iter().zip(states).enumerate() {
+    use kn_ui::icons::Icon;
+    for (i, (icon, on)) in [Icon::Bold, Icon::Italic, Icon::Underline, Icon::Strike].into_iter().zip(states).enumerate() {
         let r = egui::Rect::from_min_size(egui::pos2(rect.min.x + cw * i as f32, rect.min.y), egui::vec2(cw, rect.height()));
         let resp = ui.interact(r, ui.scope_id().with((id, i)), egui::Sense::click());
         if on {
@@ -1534,22 +1478,7 @@ pub(crate) fn bius(ui: &mut egui::Ui, id: &str, run: &kn_model::CharStyle) -> Op
             p.line_segment([egui::pos2(r.min.x, r.min.y + 8.0), egui::pos2(r.min.x, r.max.y - 8.0)], egui::Stroke::new(1.0, theme::SEPARATOR()));
         }
         let col = if on { kn_ui::usertheme::color("selection-text", Color32::WHITE) } else { theme::TEXT() };
-        let font = if i == 0 { egui::FontId::new(15.0, egui::FontFamily::Name("bold".into())) } else { egui::FontId::proportional(15.0) };
-        let g = p.layout_no_wrap(lab.to_string(), font, col);
-        let pos = r.center() - g.size() / 2.0;
-        if i == 1 {
-            // a slanted I
-            let c = r.center();
-            p.line_segment([egui::pos2(c.x + 2.5, c.y - 6.0), egui::pos2(c.x - 2.5, c.y + 6.0)], egui::Stroke::new(1.4, col));
-        } else {
-            p.galley(pos, g.clone(), col);
-        }
-        if i == 2 {
-            p.line_segment([egui::pos2(pos.x, pos.y + g.size().y - 2.0), egui::pos2(pos.x + g.size().x, pos.y + g.size().y - 2.0)], egui::Stroke::new(1.2, col));
-        }
-        if i == 3 {
-            p.line_segment([egui::pos2(pos.x - 1.0, r.center().y), egui::pos2(pos.x + g.size().x + 1.0, r.center().y)], egui::Stroke::new(1.2, col));
-        }
+        kn_ui::icons::panel(&p, r, icon, col);
         if resp.clicked() {
             out = Some(match i {
                 0 => ("Bold", TextProp::Bold(!on)),
@@ -1562,9 +1491,37 @@ pub(crate) fn bius(ui: &mut egui::Ui, id: &str, run: &kn_model::CharStyle) -> Op
     out
 }
 
+/// The advanced font options' button: the font gear and a chevron, the pair centred in it.
+fn gear_button(ui: &mut egui::Ui, width: f32) -> egui::Response {
+    let resp = ui.add_sized([width, 30.0], egui::Button::new(""));
+    let col = if resp.enabled() { theme::TEXT() } else { ui.visuals().disable(theme::TEXT()) };
+    let c = resp.rect.center();
+    let cell = |x: f32| egui::Rect::from_center_size(egui::pos2(x, c.y), egui::vec2(kn_ui::icons::PANEL, resp.rect.height()));
+    // the gear's em and the chevron's 12-point box, 2 points apart, centred as a pair
+    let left = c.x - (kn_ui::icons::PANEL + 2.0 + 12.0) / 2.0;
+    kn_ui::icons::panel(ui.painter(), cell(left + kn_ui::icons::PANEL / 2.0), kn_ui::icons::Icon::FontGear, col);
+    kn_ui::icons::draw(ui.painter(), egui::Rect::from_center_size(egui::pos2(left + kn_ui::icons::PANEL + 2.0 + 6.0, c.y), egui::vec2(12.0, 12.0)), kn_ui::icons::Icon::ChevronDown, col);
+    resp
+}
+
+/// A style pager's ‹ / › arrow (frameless).
+fn pager(ui: &mut egui::Ui, enabled: bool, icon: kn_ui::icons::Icon) -> egui::Response {
+    let ch = if icon == kn_ui::icons::Icon::CaretLeft { "‹" } else { "›" };
+    let resp = ui.add_enabled(enabled, egui::Button::new(RichText::new(ch).size(22.0).color(Color32::TRANSPARENT)).frame(false));
+    icon_over(ui, &resp, icon);
+    resp
+}
+
+/// A text button whose glyph is swapped for a Bramble icon: the button keeps the old glyph's
+/// size (drawn invisibly), and the icon is drawn centred over the whole button.
+pub(crate) fn icon_over(ui: &egui::Ui, resp: &egui::Response, icon: kn_ui::icons::Icon) {
+    let col = if resp.enabled() { theme::TEXT() } else { ui.visuals().disable(theme::TEXT()) };
+    kn_ui::icons::panel(ui.painter(), resp.rect, icon, col);
+}
+
 /// The ⚙ advanced font options (Character Spacing, Baseline, Capitalization).
 pub(crate) fn font_gear(ui: &mut egui::Ui, run: &kn_model::CharStyle, changes: &mut Vec<(&'static str, TextProp)>) {
-    let gear = ui.add_sized([60.0, 30.0], egui::Button::new("⚙ ⌄"));
+    let gear = gear_button(ui, 60.0);
     egui::Popup::menu(&gear).show(|ui| {
         ui.set_min_width(220.0);
         let mut tracking = run.tracking * 100.0;
@@ -1594,51 +1551,21 @@ pub(crate) fn font_gear(ui: &mut egui::Ui, run: &kn_model::CharStyle, changes: &
 /// Horizontal alignment icons: left, centre, right, justify (and, with `auto`, Numbers'
 /// Auto-Align: lines of differing length with an "A").
 pub(crate) fn align_icon(pt: &egui::Painter, r: egui::Rect, i: usize, col: Color32) {
-    let st = egui::Stroke::new(1.5, col);
-    let c = r.center();
-    if i == 4 {
-        // auto: an A beside short lines
-        let a = [egui::pos2(c.x - 9.0, c.y + 6.0), egui::pos2(c.x - 4.5, c.y - 6.0), egui::pos2(c.x, c.y + 6.0)];
-        pt.line(a.to_vec(), st);
-        pt.line_segment([egui::pos2(c.x - 7.2, c.y + 2.0), egui::pos2(c.x - 1.8, c.y + 2.0)], st);
-        for k in 0..3 {
-            let y = c.y - 4.0 + k as f32 * 4.0;
-            pt.line_segment([egui::pos2(c.x + 3.0, y), egui::pos2(c.x + 9.0, y)], st);
-        }
-        return;
-    }
-    for (k, len) in [(0, 16.0), (1, 10.0), (2, 16.0), (3, 10.0)] {
-        let y = c.y - 6.0 + k as f32 * 4.0;
-        let len = if i == 3 { 16.0 } else { len };
-        let (x0, x1) = match i {
-            0 => (c.x - 8.0, c.x - 8.0 + len),
-            1 => (c.x - len / 2.0, c.x + len / 2.0),
-            2 => (c.x + 8.0 - len, c.x + 8.0),
-            _ => (c.x - 8.0, c.x + 8.0),
-        };
-        pt.line_segment([egui::pos2(x0, y), egui::pos2(x1, y)], st);
-    }
+    use kn_ui::icons::Icon;
+    let icon = [Icon::AlignLeft, Icon::AlignCenter, Icon::AlignRight, Icon::AlignJustify, Icon::AlignAuto][i.min(4)];
+    kn_ui::icons::panel(pt, r, icon, col);
+}
+
+/// Indent segment icons: decrease (0), increase (1).
+pub(crate) fn indent_icon(pt: &egui::Painter, r: egui::Rect, i: usize, col: Color32) {
+    kn_ui::icons::panel(pt, r, if i == 0 { kn_ui::icons::Icon::Outdent } else { kn_ui::icons::Icon::Indent }, col);
 }
 
 /// Vertical alignment icons: top, middle, bottom (a bar with arrows to it).
 pub(crate) fn valign_icon(pt: &egui::Painter, r: egui::Rect, i: usize, col: Color32) {
-    let st = egui::Stroke::new(1.5, col);
-    let c = r.center();
-    let bar_y = [c.y - 7.0, c.y, c.y + 7.0][i];
-    pt.line_segment([egui::pos2(c.x - 7.0, bar_y), egui::pos2(c.x + 7.0, bar_y)], st);
-    match i {
-        0 => pt.line(vec![egui::pos2(c.x, c.y + 7.0), egui::pos2(c.x, c.y - 5.0), egui::pos2(c.x - 3.5, c.y - 1.5), egui::pos2(c.x, c.y - 5.0), egui::pos2(c.x + 3.5, c.y - 1.5)], st),
-        1 => {
-            // arrows from above and below, pointing in at the bar
-            pt.line(vec![egui::pos2(c.x, c.y - 8.0), egui::pos2(c.x, c.y - 2.5)], st);
-            pt.line(vec![egui::pos2(c.x - 3.0, c.y - 5.5), egui::pos2(c.x, c.y - 2.5), egui::pos2(c.x + 3.0, c.y - 5.5)], st);
-            pt.line(vec![egui::pos2(c.x, c.y + 8.0), egui::pos2(c.x, c.y + 2.5)], st);
-            pt.line(vec![egui::pos2(c.x - 3.0, c.y + 5.5), egui::pos2(c.x, c.y + 2.5), egui::pos2(c.x + 3.0, c.y + 5.5)], st)
-        }
-        _ => pt.line(vec![egui::pos2(c.x, c.y - 7.0), egui::pos2(c.x, c.y + 5.0), egui::pos2(c.x - 3.5, c.y + 1.5), egui::pos2(c.x, c.y + 5.0), egui::pos2(c.x + 3.5, c.y + 1.5)], st),
-    };
+    use kn_ui::icons::Icon;
+    kn_ui::icons::panel(pt, r, [Icon::VTop, Icon::VMiddle, Icon::VBottom][i.min(2)], col);
 }
-
 
 /// Format > Movie / Audio (Keydeck's, as Numbers 15.4): play, volume, repeat, trim and the
 /// poster frame.
@@ -1659,7 +1586,7 @@ fn movie_panel(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
     };
     section(ui, if m.audio_only { "Audio" } else { "Movie" });
     let playing = app.media.player.as_ref().is_some_and(|p| p.drawable == id && !p.finished());
-    if ui.add_sized([ui.available_width(), 28.0], egui::Button::new(if playing { "⏸  Stop" } else { "▶  Play" })).clicked() {
+    if ui.add_sized([ui.available_width(), 28.0], egui::Button::new(if playing { "⏸  Stop".to_string() } else { format!("{}  Play", kn_ui::icons::text(kn_ui::icons::Icon::Play)) })).clicked() {
         if playing {
             app.media.player = None;
         } else if let Some((data, (path, flen))) = m.movie_data.and_then(|data| app.doc().and_then(|doc| kn_ui::media::cache_file(doc, data)).map(|f| (data, f))) {

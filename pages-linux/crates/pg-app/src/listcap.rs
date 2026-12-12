@@ -72,7 +72,7 @@ pub fn bullets_section(app: &mut App, ui: &mut egui::Ui, t: &Target) {
                     }
                     let p = ui.painter();
                     if on {
-                        p.text(r.left_center() + vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, "✓", egui::FontId::proportional(13.0), theme::TEXT());
+                        p.text(r.left_center() + vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, kn_ui::icons::text(kn_ui::icons::Icon::Check), egui::FontId::proportional(13.0), theme::TEXT());
                     }
                     p.text(r.left_center() + vec2(58.0, 0.0), egui::Align2::RIGHT_CENTER, mark, egui::FontId::proportional(13.0), theme::TEXT());
                     p.text(r.left_center() + vec2(68.0, 0.0), egui::Align2::LEFT_CENTER, n, egui::FontId::proportional(13.0), theme::TEXT());

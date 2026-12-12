@@ -279,6 +279,11 @@ fn load_fallback_fonts(ctx: &egui::Context) {
     static ICONS: &[u8] = include_bytes!("../data/icons/BrambleIcons.ttf");
     fonts.font_data.insert(crate::icons::FAMILY.into(), std::sync::Arc::new(egui::FontData::from_static(ICONS)));
     fonts.families.insert(egui::FontFamily::Name(crate::icons::FAMILY.into()), vec![crate::icons::FAMILY.into()]);
+    // and the last fallback of the text families, so an icon's character (icons::text) draws
+    // inside a label or menu item
+    for fam in [egui::FontFamily::Proportional, egui::FontFamily::Name("bold".into())] {
+        fonts.families.entry(fam).or_default().push(crate::icons::FAMILY.into());
+    }
     ctx.set_fonts(fonts);
 }
 

@@ -210,7 +210,9 @@ fn cond_highlight(app: &mut App, ui: &mut egui::Ui) {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("Rule {}", i + 1)).strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("✕").on_hover_text("Delete Rule").clicked() {
+                    let del = ui.small_button(RichText::new("✕").color(Color32::TRANSPARENT));
+                    crate::objinsp::icon_over(ui, &del, kn_ui::icons::Icon::Close);
+                    if del.on_hover_text("Delete Rule").clicked() {
                         remove = Some(i);
                     }
                 });
@@ -431,17 +433,7 @@ fn cell_text(app: &mut App, ui: &mut egui::Ui, sel: crate::app::Sel) {
         }
         // indent: decrease / increase (a tab stop's worth each)
         ui.add_space(6.0);
-        if let Some(i) = crate::objinsp::icon_segments(ui, "cell-indent", 2, None, |pt, r, i, col| {
-            let st = egui::Stroke::new(1.3, col);
-            let c = r.center();
-            for k in 0..3 {
-                let y = c.y - 4.0 + k as f32 * 4.0;
-                pt.line_segment([egui::pos2(c.x - 3.0, y), egui::pos2(c.x + 8.0, y)], st);
-            }
-            let ax = c.x - 7.0;
-            let dir = if i == 0 { -1.0 } else { 1.0 };
-            pt.line(vec![egui::pos2(ax - 2.0 * dir, c.y - 3.0), egui::pos2(ax + 2.0 * dir, c.y), egui::pos2(ax - 2.0 * dir, c.y + 3.0)], st);
-        }) {
+        if let Some(i) = crate::objinsp::icon_segments(ui, "cell-indent", 2, None, crate::objinsp::indent_icon) {
             let v = if i == 0 { (para.left_indent - 36.0).max(0.0) } else { para.left_indent + 36.0 };
             props.push((if i == 0 { "Decrease Indent" } else { "Increase Indent" }, TextProp::LeftIndent(v)));
         }

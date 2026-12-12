@@ -173,7 +173,9 @@ fn title_switch(ui: &mut egui::Ui, title: &str, on: &mut bool) -> bool {
 }
 
 fn remove_button(ui: &mut egui::Ui) -> bool {
-    ui.add(egui::Button::new(RichText::new("✕").size(12.0)).frame(false)).on_hover_text("Remove").clicked()
+    let resp = ui.add(egui::Button::new(RichText::new("✕").size(12.0).color(Color32::TRANSPARENT)).frame(false));
+    crate::objinsp::icon_over(ui, &resp, kn_ui::icons::Icon::Close);
+    resp.on_hover_text("Remove").clicked()
 }
 
 pub fn ui(app: &mut App, ui: &mut egui::Ui, t: ObjId) {

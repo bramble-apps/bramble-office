@@ -130,7 +130,9 @@ fn style_button(app: &mut App, ui: &mut egui::Ui, t: &Target) {
         ui.horizontal(|ui| {
             ui.label(theme::bold("Paragraph Styles"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("+").on_hover_text("Create a style from this text").clicked() {
+                let plus = ui.add(egui::Button::new("").min_size(egui::vec2(24.0, 22.0)));
+                kn_ui::icons::panel(ui.painter(), plus.rect, kn_ui::icons::Icon::Plus, ui.style().interact(&plus).text_color());
+                if plus.on_hover_text("Create a style from this text").clicked() {
                     create = true;
                     ui.close();
                 }
@@ -156,7 +158,7 @@ fn style_button(app: &mut App, ui: &mut egui::Ui, t: &Target) {
                     // Pages: a check mark beside the current style
                     let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
                     if Some(id) == named {
-                        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "✓", egui::FontId::proportional(13.0), theme::TEXT());
+                        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, kn_ui::icons::text(kn_ui::icons::Icon::Check), egui::FontId::proportional(13.0), theme::TEXT());
                     }
                     if ui.add(egui::Button::selectable(false, (txt, egui::Atom::grow())).min_size(egui::vec2(ui.available_width() - if Some(id) == named && over { 60.0 } else { 0.0 }, 0.0))).clicked() {
                         pick = Some(id);
@@ -282,7 +284,7 @@ fn style_tab(app: &mut App, ui: &mut egui::Ui, t: &Target) {
             let p = ui.painter().clone();
             p.rect_filled(rect, 7.0, kn_ui::usertheme::color("control-bg", theme::gray(0x33)));
             let cw = rect.width() / 4.0;
-            for (i, (lab, on)) in ["B", "I", "U", "S"].iter().zip(states).enumerate() {
+            for (i, (icon, on)) in [kn_ui::icons::Icon::Bold, kn_ui::icons::Icon::Italic, kn_ui::icons::Icon::Underline, kn_ui::icons::Icon::Strike].iter().zip(states).enumerate() {
                 let r = egui::Rect::from_min_size(egui::pos2(rect.min.x + cw * i as f32, rect.min.y), egui::vec2(cw, rect.height()));
                 let resp = ui.interact(r, ui.scope_id().with(("bius", i)), egui::Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, ["Bold", "Italic", "Underline", "Strikethrough"][i]));
@@ -292,16 +294,7 @@ fn style_tab(app: &mut App, ui: &mut egui::Ui, t: &Target) {
                     p.rect_filled(r.shrink(2.0), 5.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
                 }
                 let ink = if on { kn_ui::usertheme::color("text", Color32::WHITE) } else { kn_ui::usertheme::color("text", theme::gray(0xee)) };
-                let font = if i == 0 { egui::FontId::new(15.0, egui::FontFamily::Name("bold".into())) } else { egui::FontId::proportional(15.0) };
-                let g = p.layout_no_wrap(lab.to_string(), font, ink);
-                let pos = r.center() - g.size() / 2.0;
-                p.galley(pos, g.clone(), ink);
-                if i == 2 {
-                    p.line_segment([egui::pos2(pos.x, pos.y + g.size().y - 2.0), egui::pos2(pos.x + g.size().x, pos.y + g.size().y - 2.0)], egui::Stroke::new(1.2, ink));
-                }
-                if i == 3 {
-                    p.line_segment([egui::pos2(pos.x - 1.0, r.center().y), egui::pos2(pos.x + g.size().x + 1.0, r.center().y)], egui::Stroke::new(1.2, ink));
-                }
+                kn_ui::icons::panel(&p, r, *icon, ink);
                 if resp.clicked() {
                     changes.push(match i {
                         0 => ("Bold", CharChange::Bold(!on)),
@@ -312,7 +305,7 @@ fn style_tab(app: &mut App, ui: &mut egui::Ui, t: &Target) {
                 }
             }
         });
-        let gear = ui.add_sized([96.0, 30.0], egui::Button::new("⚙ ⌄"));
+        let gear = crate::objinsp::gear_button(ui);
         egui::Popup::menu(&gear).show(|ui| {
             ui.set_min_width(240.0);
             let mut tracking = cs.tracking * 100.0;
@@ -420,19 +413,8 @@ fn style_tab(app: &mut App, ui: &mut egui::Ui, t: &Target) {
         _ => 0,
     };
     if let Some(i) = crate::objinsp::icon_segments(ui, "align", 4, Some(cur), |pt, r, i, col| {
-        let st = egui::Stroke::new(1.5, col);
-        let c = r.center();
-        for (k, len) in [(0, 16.0), (1, 10.0), (2, 16.0), (3, 10.0)] {
-            let y = c.y - 6.0 + k as f32 * 4.0;
-            let len = if i == 3 { 16.0 } else { len };
-            let (x0, x1) = match i {
-                0 => (c.x - 8.0, c.x - 8.0 + len),
-                1 => (c.x - len / 2.0, c.x + len / 2.0),
-                2 => (c.x + 8.0 - len, c.x + 8.0),
-                _ => (c.x - 8.0, c.x + 8.0),
-            };
-            pt.line_segment([egui::pos2(x0, y), egui::pos2(x1, y)], st);
-        }
+        use kn_ui::icons::Icon;
+        kn_ui::icons::panel(pt, r, [Icon::AlignLeft, Icon::AlignCenter, Icon::AlignRight, Icon::AlignJustify][i], col);
     }) {
         if i != cur {
             let v = ["TATvalue0", "TATvalue2", "TATvalue1", "TATvalue3"][i];
@@ -441,15 +423,7 @@ fn style_tab(app: &mut App, ui: &mut egui::Ui, t: &Target) {
     }
     ui.add_space(4.0);
     if let Some(i) = crate::objinsp::icon_segments(ui, "indent", 2, None, |pt, r, i, col| {
-        let st = egui::Stroke::new(1.3, col);
-        let c = r.center();
-        for k in 0..3 {
-            let y = c.y - 4.0 + k as f32 * 4.0;
-            pt.line_segment([egui::pos2(c.x - 3.0, y), egui::pos2(c.x + 8.0, y)], st);
-        }
-        let ax = c.x - 7.0;
-        let dir = if i == 0 { -1.0 } else { 1.0 };
-        pt.line(vec![egui::pos2(ax - 2.0 * dir, c.y - 3.0), egui::pos2(ax + 2.0 * dir, c.y), egui::pos2(ax - 2.0 * dir, c.y + 3.0)], st);
+        kn_ui::icons::panel(pt, r, if i == 0 { kn_ui::icons::Icon::Outdent } else { kn_ui::icons::Icon::Indent }, col);
     }) {
         let st = t.storage;
         let delta = if i == 0 { -1 } else { 1 };

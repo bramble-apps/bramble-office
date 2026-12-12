@@ -219,35 +219,11 @@ fn track(ui: &mut egui::Ui, w: f32, stops: &[Color32], t: f32, checkered: bool) 
     None
 }
 
-/// The mode strip's three icons: wheel, sliders, palette.
-fn mode_icon(p: &egui::Painter, r: Rect, mode: u8, on: bool) {
-    let c = r.center();
-    let col = if on { Color32::WHITE } else { crate::theme::TEXT_DIM() };
-    match mode {
-        0 => {
-            for k in 0..12 {
-                let a0 = k as f32 / 12.0 * std::f32::consts::TAU;
-                let a1 = (k + 1) as f32 / 12.0 * std::f32::consts::TAU;
-                let rgb = to32(hsv_to_rgb(k as f32 / 12.0, 0.8, 1.0), 255);
-                p.add(Shape::convex_polygon(vec![c, c + vec2(a0.cos(), -a0.sin()) * 7.0, c + vec2(a1.cos(), -a1.sin()) * 7.0], rgb, Stroke::NONE));
-            }
-        }
-        1 => {
-            for (i, x) in [0.3f32, 0.7, 0.45].iter().enumerate() {
-                let y = c.y - 4.0 + i as f32 * 4.0;
-                p.line_segment([pos2(c.x - 7.0, y), pos2(c.x + 7.0, y)], Stroke::new(1.2, col));
-                p.circle_filled(pos2(c.x - 7.0 + 14.0 * x, y), 1.8, col);
-            }
-        }
-        _ => {
-            for i in 0..3 {
-                for j in 0..3 {
-                    let q = pos2(c.x - 6.0 + j as f32 * 4.5, c.y - 6.0 + i as f32 * 4.5);
-                    p.rect_filled(Rect::from_min_size(q, vec2(3.4, 3.4)), 0.6, col);
-                }
-            }
-        }
-    }
+/// The mode strip's three icons: Color Wheel, Color Sliders, Color Palettes (the Mac's, in
+/// colour: the suite's icons, icons.rs).
+fn mode_icon(p: &egui::Painter, r: Rect, mode: u8) {
+    use crate::icons::Icon;
+    crate::icons::panel(p, r, [Icon::Palette, Icon::ColorSliders, Icon::ColorPalettes][mode.min(2) as usize], Color32::WHITE);
 }
 
 /// The macOS Colors panel; `width` is its content width. Returns true when the colour changed.
@@ -275,7 +251,7 @@ pub fn color_panel(ui: &mut egui::Ui, st: &mut ColorPanelState, c: &mut Color32,
             } else if resp.hovered() {
                 ui.painter().rect_filled(r, 6.0, ui.visuals().widgets.hovered.weak_bg_fill);
             }
-            mode_icon(ui.painter(), r, m, on);
+            mode_icon(ui.painter(), r, m);
             if resp.on_hover_text(["Color Wheel", "Color Sliders", "Color Palettes"][m as usize]).clicked() {
                 st.mode = m;
             }
@@ -454,7 +430,7 @@ pub fn color_panel(ui: &mut egui::Ui, st: &mut ColorPanelState, c: &mut Color32,
             let (er, eresp) = ui.allocate_exact_size(vec2(30.0, 26.0), Sense::click());
             let on = eyedropper_active(ui.ctx());
             ui.painter().rect_filled(er, 6.0, if on { crate::theme::ACCENT() } else if eresp.hovered() { crate::theme::gray(0x48) } else { crate::theme::gray(0x38) });
-            draw_eyedropper(ui.painter(), er.shrink(4.0), if on { Color32::WHITE } else { crate::theme::TEXT() });
+            crate::icons::panel(ui.painter(), er, crate::icons::Icon::Eyedropper, if on { Color32::WHITE } else { crate::theme::TEXT() });
             if eresp.on_hover_text("Pick a colour from the window").clicked() {
                 start_eyedropper(ui.ctx());
             }
@@ -792,27 +768,6 @@ pub fn sample(img: &egui::ColorImage, p: egui::Pos2, ppp: f32) -> Option<Color32
     let (x, y) = (x as usize, y as usize);
     let [w, h] = img.size;
     (x < w && y < h).then(|| img.pixels[y * w + x].to_opaque())
-}
-
-/// A pipette (the colour picker's eyedropper): a fine tip bottom left, the glass tube, a collar
-/// across it and the rubber bulb top right.
-fn draw_eyedropper(p: &egui::Painter, r: egui::Rect, col: Color32) {
-    let s = r.width().min(r.height());
-    let at = |x: f32, y: f32| pos2(r.center().x + (x - 0.5) * s, r.center().y + (y - 0.5) * s);
-    let thin = Stroke::new((s * 0.08).max(1.2), col);
-    // tip and tube
-    p.line_segment([at(0.08, 0.92), at(0.2, 0.8)], thin);
-    let (a, b) = (at(0.2, 0.8), at(0.55, 0.45));
-    let n = vec2(1.0, 1.0).normalized() * (s * 0.07);
-    p.add(Shape::closed_line(vec![a - n, b - n, b + n, a + n], thin));
-    // collar
-    let m = vec2(1.0, 1.0).normalized() * (s * 0.16);
-    p.line_segment([at(0.57, 0.43) - m, at(0.57, 0.43) + m], Stroke::new((s * 0.12).max(1.8), col));
-    // bulb: a round-ended bar
-    let (c0, c1) = (at(0.66, 0.34), at(0.8, 0.2));
-    let w = s * 0.12;
-    p.line_segment([c0, c1], Stroke::new(w * 2.0, col));
-    p.circle_filled(c1, w, col);
 }
 
 #[cfg(test)]

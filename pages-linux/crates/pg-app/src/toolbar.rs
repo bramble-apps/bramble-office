@@ -40,7 +40,7 @@ pub const ITEMS: &[Def] = &[
     d("Undo", "Undo", "Undo the last change.", Icon::Undo, Some("Undo")),
     d("Redo", "Redo", "Redo what was undone.", Icon::Redo, Some("Redo")),
     d("AddPage", "Add Page", "Add a page to this document.", Icon::AddPage, None),
-    d("Insert", "Insert", "Choose an item to add to this document.", Icon::Insert, None),
+    d("Insert", "Insert", "Choose an item to add to this document.", Icon::InsertText, None),
     d("Table", "Table", "Choose a table to add to this document.", Icon::Table, None),
     d("Chart", "Chart", "Choose a chart to add to this document.", Icon::Chart, None),
     d("Text", "Text", "Add a text box to this document.", Icon::Text, None),

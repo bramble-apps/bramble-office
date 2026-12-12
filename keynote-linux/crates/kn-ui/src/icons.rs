@@ -83,6 +83,57 @@ pub enum Icon {
     Overflow,
     // buttons that had borrowed another's icon (Insert and Add Page drew Add Slide's, …)
     Insert,
+    /// Letters' Insert (text with a plus; Values' Insert is the frame with dots)
+    InsertText,
+    // the Format panels' icons (one per role in all three apps; drawn with `panel`)
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    FontGear,
+    Plus,
+    Minus,
+    Check,
+    Close,
+    AlignLeft,
+    AlignCenter,
+    AlignRight,
+    AlignJustify,
+    AlignAuto,
+    VTop,
+    VMiddle,
+    VBottom,
+    ListStyle,
+    FileMissing,
+    Replace,
+    AutoCrop,
+    CaretLeft,
+    CaretRight,
+    BorderAll,
+    BorderInside,
+    BorderOutside,
+    BorderLeft,
+    BorderCenter,
+    BorderRight,
+    BorderTop,
+    BorderMiddle,
+    BorderBottom,
+    Reverse,
+    RotateCw,
+    RotateCcw,
+    ArrowRight,
+    ArrowLeft,
+    ArrowDown,
+    ArrowUp,
+    ArrowDownRight,
+    ArrowDownLeft,
+    ArrowUpRight,
+    ArrowUpLeft,
+    Eyedropper,
+    /// the Colors window's Color Sliders mode (red, green and blue sliders)
+    ColorSliders,
+    /// the Colors window's Color Palettes mode (four coloured squares)
+    ColorPalettes,
     AddPage,
     Category,
     Pivot,
@@ -95,6 +146,18 @@ pub enum Icon {
 /// The egui font family of Bramble Icons (theme::install_fonts loads it).
 pub const FAMILY: &str = "bramble-icons";
 
+/// How far (in the 24-unit grid) to move an icon from its box's centre so it looks centred:
+/// Format's turned brush carries its weight low and left (measured at 2×: 1.7 px below,
+/// 2 px left of its box's centre at 24 pt); Letters' Insert carries it low too.
+fn optical(icon: Icon) -> egui::Vec2 {
+    match icon {
+        Icon::Format => vec2(0.5, -0.85),
+        // Letters' Insert: the plus sits above the lines, so the lines (the weight) read low
+        Icon::InsertText => vec2(0.0, -1.5), // (its lines measured 2.8 px below Add Page's centre at 2×)
+        _ => egui::Vec2::ZERO,
+    }
+}
+
 /// Whether the icon font is loaded (until it is, the drawn icons stand in).
 pub fn font_loaded(ctx: &egui::Context) -> bool {
     ctx.fonts(|f| f.definitions().families.contains_key(&egui::FontFamily::Name(FAMILY.into())))
@@ -104,7 +167,8 @@ pub fn font_loaded(ctx: &egui::Context) -> bool {
 pub fn glyph(icon: Icon) -> Option<char> {
     Some(match icon {
         Icon::Sidebar => '\u{F04B7}', // ph.SIDEBAR_SIMPLE
-        Icon::Insert => '\u{F1F0A}', // bo.INSERT
+        Icon::Insert => '\u{F1F0B}', // bo.INSERT
+        Icon::InsertText => '\u{F1F0A}', // bo.INSERT_TEXT
         Icon::AddSlide => '\u{F1F00}', // bo.ADD_SLIDE
         Icon::AddPage => '\u{F024D}', // ph.FILE_PLUS
         Icon::Play => '\u{F0A25}', // ph_fill.PLAY
@@ -112,11 +176,11 @@ pub fn glyph(icon: Icon) -> Option<char> {
         Icon::Undo => '\u{F0071}', // ph.ARROW_U_UP_LEFT
         Icon::Redo => '\u{F0072}', // ph.ARROW_U_UP_RIGHT
         Icon::Category => '\u{F0354}', // ph.LIST_DASHES
-        Icon::Pivot => '\u{F1F0E}', // bo.PIVOT
+        Icon::Pivot => '\u{F1F0F}', // bo.PIVOT
         Icon::Table => '\u{F052E}', // ph.TABLE
         Icon::Chart => '\u{F0149}', // ph.CHART_PIE_SLICE
-        Icon::Text => '\u{F1F18}', // bo.TEXT_BOX
-        Icon::Shape => '\u{F1F15}', // bo.SHAPES
+        Icon::Text => '\u{F1F19}', // bo.TEXT_BOX
+        Icon::Shape => '\u{F1F16}', // bo.SHAPES
         Icon::Media => '\u{F03F5}', // ph.PAPERCLIP
         Icon::Comment => '\u{F015B}', // ph.CHAT_TEXT
         Icon::Share => '\u{F0220}', // ph.EXPORT
@@ -124,7 +188,7 @@ pub fn glyph(icon: Icon) -> Option<char> {
         Icon::Organize => '\u{F0298}', // ph.FUNNEL_SIMPLE
         Icon::Animate => '\u{F1F01}', // bo.ANIMATE
         Icon::Document => '\u{F0254}', // ph.FILE_TEXT
-        Icon::TrackChanges => '\u{F1F1A}', // bo.TRACK_CHANGES
+        Icon::TrackChanges => '\u{F1F1B}', // bo.TRACK_CHANGES
         Icon::LayerForward => '\u{F1CF6}', // tb.STACK_FORWARD
         Icon::LayerBackward => '\u{F1CF5}', // tb.STACK_BACKWARD
         Icon::LayerFront => '\u{F1CF7}', // tb.STACK_FRONT
@@ -132,16 +196,16 @@ pub fn glyph(icon: Icon) -> Option<char> {
         Icon::FlipH => '\u{F1F05}', // bo.FLIP_HORIZONTAL
         Icon::FlipV => '\u{F1F06}', // bo.FLIP_VERTICAL
         Icon::Group => '\u{F1F08}', // bo.GROUP
-        Icon::Ungroup => '\u{F1F1B}', // bo.UNGROUP
-        Icon::Bigger => '\u{F1F17}', // bo.TEXT_BIGGER
-        Icon::Smaller => '\u{F1F19}', // bo.TEXT_SMALLER
+        Icon::Ungroup => '\u{F1F1C}', // bo.UNGROUP
+        Icon::Bigger => '\u{F1F18}', // bo.TEXT_BIGGER
+        Icon::Smaller => '\u{F1F1A}', // bo.TEXT_SMALLER
         Icon::Superscript => '\u{F0552}', // ph.TEXT_SUPERSCRIPT
         Icon::Subscript => '\u{F0551}', // ph.TEXT_SUBSCRIPT
         Icon::CopyStyle => '\u{F1F04}', // bo.COPY_STYLE
-        Icon::PasteStyle => '\u{F1F0D}', // bo.PASTE_STYLE
+        Icon::PasteStyle => '\u{F1F0E}', // bo.PASTE_STYLE
         Icon::Guides => '\u{F0483}', // ph.RULER
         Icon::Mask => '\u{F01B8}', // ph.CROP
-        Icon::RemoveBg => '\u{F1F13}', // bo.REMOVE_BACKGROUND_3
+        Icon::RemoveBg => '\u{F1F14}', // bo.REMOVE_BACKGROUND_3
         Icon::Lock => '\u{F0361}', // ph.LOCK_SIMPLE
         Icon::Unlock => '\u{F0360}', // ph.LOCK_SIMPLE_OPEN
         Icon::Fonts => '\u{F053F}', // ph.TEXT_AA
@@ -150,17 +214,100 @@ pub fn glyph(icon: Icon) -> Option<char> {
         Icon::Search => '\u{F036A}', // ph.MAGNIFYING_GLASS
         Icon::Print => '\u{F0452}', // ph.PRINTER
         Icon::WordCount => '\u{F0357}', // ph.LIST_NUMBERS
-        Icon::PlayWindow => '\u{F1F0F}', // bo.PLAY_WINDOW
-        Icon::Rehearse => '\u{F1F11}', // bo.REHEARSE
+        Icon::PlayWindow => '\u{F1F10}', // bo.PLAY_WINDOW
+        Icon::Rehearse => '\u{F1F12}', // bo.REHEARSE
         Icon::ObjectList => '\u{F0352}', // ph.LIST_BULLETS
-        Icon::Layouts => '\u{F1F0B}', // bo.LAYOUTS
-        Icon::Skip => '\u{F1F16}', // bo.SKIP_SLIDE
-        Icon::Record => '\u{F1F10}', // bo.RECORD
-        Icon::Outdent => '\u{F1F0C}', // bo.OUTDENT
+        Icon::Layouts => '\u{F1F0C}', // bo.LAYOUTS
+        Icon::Skip => '\u{F1F17}', // bo.SKIP_SLIDE
+        Icon::Record => '\u{F1F11}', // bo.RECORD
+        Icon::Outdent => '\u{F1F0D}', // bo.OUTDENT
         Icon::Indent => '\u{F1F09}', // bo.INDENT
         Icon::Connect => '\u{F1F03}', // bo.CONNECTION
+        Icon::Bold => '\u{F0544}', // ph.TEXT_B
+        Icon::Italic => '\u{F054E}', // ph.TEXT_ITALIC
+        Icon::Underline => '\u{F0555}', // ph.TEXT_UNDERLINE
+        Icon::Strike => '\u{F0550}', // ph.TEXT_STRIKETHROUGH
+        Icon::FontGear => '\u{F02A1}', // ph.GEAR_FINE
+        Icon::Plus => '\u{F0447}', // ph.PLUS
+        Icon::Minus => '\u{F0392}', // ph.MINUS
+        Icon::Check => '\u{F0164}', // ph.CHECK
+        Icon::Close => '\u{F05E4}', // ph.X
+        Icon::AlignLeft => '\u{F0542}', // ph.TEXT_ALIGN_LEFT
+        Icon::AlignCenter => '\u{F0540}', // ph.TEXT_ALIGN_CENTER
+        Icon::AlignRight => '\u{F0543}', // ph.TEXT_ALIGN_RIGHT
+        Icon::AlignJustify => '\u{F0541}', // ph.TEXT_ALIGN_JUSTIFY
+        Icon::AlignAuto => '\u{F1D70}', // tb.TEXT_DIRECTION_LTR
+        Icon::VTop => '\u{F0C1E}', // tb.ALIGN_BOX_CENTER_TOP
+        Icon::VMiddle => '\u{F0C1C}', // tb.ALIGN_BOX_CENTER_MIDDLE
+        Icon::VBottom => '\u{F0C1B}', // tb.ALIGN_BOX_CENTER_BOTTOM
+        Icon::ListStyle => '\u{F0352}', // ph.LIST_BULLETS
+        Icon::FileMissing => '\u{F0243}', // ph.FILE_IMAGE (the image pane's File Info: the picture's file)
+        Icon::Replace => '\u{F0282}', // ph.FOLDER_OPEN
+        Icon::AutoCrop => '\u{F049D}', // ph.SELECTION
+        Icon::CaretLeft => '\u{F0127}', // ph.CARET_LEFT
+        Icon::CaretRight => '\u{F012C}', // ph.CARET_RIGHT
+        Icon::BorderAll => '\u{F0DEC}', // tb.BORDER_ALL
+        Icon::BorderInside => '\u{F0DF5}', // tb.BORDER_INNER
+        Icon::BorderOutside => '\u{F0DF9}', // tb.BORDER_OUTER
+        Icon::BorderLeft => '\u{F0DF7}', // tb.BORDER_LEFT
+        Icon::BorderCenter => '\u{F0E02}', // tb.BORDER_VERTICAL
+        Icon::BorderRight => '\u{F0DFC}', // tb.BORDER_RIGHT
+        Icon::BorderTop => '\u{F0E01}', // tb.BORDER_TOP
+        Icon::BorderMiddle => '\u{F0DF4}', // tb.BORDER_HORIZONTAL
+        Icon::BorderBottom => '\u{F0DEE}', // tb.BORDER_BOTTOM
+        Icon::Reverse => '\u{F007F}', // ph.ARROWS_LEFT_RIGHT
+        Icon::RotateCw => '\u{F003C}', // ph.ARROW_CLOCKWISE
+        Icon::RotateCcw => '\u{F003D}', // ph.ARROW_COUNTER_CLOCKWISE
+        Icon::ArrowRight => '\u{F0060}', // ph.ARROW_RIGHT
+        Icon::ArrowLeft => '\u{F0057}', // ph.ARROW_LEFT
+        Icon::ArrowDown => '\u{F0040}', // ph.ARROW_DOWN
+        Icon::ArrowUp => '\u{F0075}', // ph.ARROW_UP
+        Icon::ArrowDownRight => '\u{F003F}', // ph.ARROW_DOWN_RIGHT
+        Icon::ArrowDownLeft => '\u{F003E}', // ph.ARROW_DOWN_LEFT
+        Icon::ArrowUpRight => '\u{F0074}', // ph.ARROW_UP_RIGHT
+        Icon::ArrowUpLeft => '\u{F0073}', // ph.ARROW_UP_LEFT
+        Icon::Eyedropper => '\u{F0225}', // ph.EYEDROPPER
         _ => return None,
     })
+}
+
+/// The size Format panel icons are drawn at (their em; the ink is about 16 points across,
+/// as the drawn icons they replace were).
+pub const PANEL: f32 = 20.0;
+
+/// A Format panel icon, centred in `cell` (a segment, a button) at [`PANEL`] size.
+pub fn panel(painter: &Painter, cell: Rect, icon: Icon, color: Color32) {
+    draw(painter, Rect::from_center_size(cell.center(), vec2(PANEL, PANEL)), icon, color);
+}
+
+/// The icon's character, for a label or a menu item's text (Bramble Icons is the last
+/// fallback of the interface fonts, so it draws in any text).
+pub fn text(icon: Icon) -> String {
+    glyph(icon).map(String::from).unwrap_or_default()
+}
+
+/// Color Sliders: three bars in red, green and blue, each with a white knob (the Mac's).
+fn color_sliders(painter: &Painter, r: Rect) {
+    let k = r.width() / 24.0;
+    for (i, c) in [Color32::from_rgb(0xff, 0x3b, 0x30), Color32::from_rgb(0x34, 0xc7, 0x59), Color32::from_rgb(0x0a, 0x84, 0xff)].into_iter().enumerate() {
+        let y = r.min.y + (6.0 + 6.0 * i as f32) * k;
+        let bar = Rect::from_min_max(pos2(r.min.x + 3.0 * k, y - 1.75 * k), pos2(r.max.x - 3.0 * k, y + 1.75 * k));
+        painter.rect_filled(bar, 1.75 * k, c);
+        let kx = r.min.x + [15.0, 9.0, 13.0][i] * k;
+        painter.circle_filled(pos2(kx, y), 2.4 * k, Color32::WHITE);
+        painter.circle_stroke(pos2(kx, y), 2.4 * k, Stroke::new(0.8 * k, Color32::from_black_alpha(90)));
+    }
+}
+
+/// Color Palettes: Phosphor's four squares, filled red, green, yellow and blue (the Mac's).
+fn color_palettes(painter: &Painter, r: Rect) {
+    let k = r.width() / 24.0;
+    let cols = [Color32::from_rgb(0xff, 0x3b, 0x30), Color32::from_rgb(0x34, 0xc7, 0x59), Color32::from_rgb(0xff, 0xcc, 0x00), Color32::from_rgb(0x0a, 0x84, 0xff)];
+    for (i, c) in cols.into_iter().enumerate() {
+        let (cx, cy) = (if i % 2 == 0 { 7.5 } else { 16.5 }, if i < 2 { 7.5 } else { 16.5 });
+        let sq = Rect::from_center_size(pos2(r.min.x + cx * k, r.min.y + cy * k), vec2(7.5 * k, 7.5 * k));
+        painter.rect_filled(sq, 1.5 * k, c);
+    }
 }
 
 /// Colors' icon: a colour wheel, white at the centre (the Mac's).
@@ -206,8 +353,11 @@ fn arc(r: Rect, cx: f32, cy: f32, rad: f32, a0: f32, a1: f32) -> Vec<Pos2> {
 }
 
 pub fn draw(painter: &Painter, r: Rect, icon: Icon, color: Color32) {
-    if icon == Icon::Palette {
-        return color_wheel(painter, r);
+    match icon {
+        Icon::Palette => return color_wheel(painter, r),
+        Icon::ColorSliders => return color_sliders(painter, r),
+        Icon::ColorPalettes => return color_palettes(painter, r),
+        _ => {}
     }
     if let Some(ch) = glyph(icon) {
         let fam = egui::FontFamily::Name(FAMILY.into());
@@ -226,14 +376,15 @@ pub fn draw(painter: &Painter, r: Rect, icon: Icon, color: Color32) {
                 }
             });
             let ink = if ink.is_positive() { ink } else { Rect::from_min_size(Pos2::ZERO, galley.size()) };
-            let at = r.center() - ink.center().to_vec2();
+            // (and a nudge for an icon whose weight sits off its box's centre, so it reads centred)
+            let at = r.center() - ink.center().to_vec2() + optical(icon) * size / 24.0;
             let at = pos2((at.x * ppp).round() / ppp, (at.y * ppp).round() / ppp);
             painter.galley(at, galley, color);
             return;
         }
     }
     let icon = match icon {
-        Icon::Insert | Icon::AddPage => Icon::AddSlide,
+        Icon::Insert | Icon::InsertText | Icon::AddPage => Icon::AddSlide,
         Icon::Category | Icon::WordCount | Icon::ObjectList => Icon::List,
         Icon::Pivot => Icon::Table,
         Icon::Organize => Icon::Sliders,
@@ -568,7 +719,8 @@ pub fn draw(painter: &Painter, r: Rect, icon: Icon, color: Color32) {
             painter.add(Shape::line(arc(r, 12.0, 12.5, 3.5, 0.3, PI - 0.3), s));
         }
         // (drawn as the icons they stand in for, above)
-        Icon::Insert | Icon::AddPage | Icon::Category | Icon::Pivot | Icon::Organize | Icon::TrackChanges | Icon::WordCount | Icon::ObjectList => {}
+        Icon::Bold | Icon::Italic | Icon::Underline | Icon::Strike | Icon::FontGear | Icon::Plus | Icon::Minus | Icon::Check | Icon::Close | Icon::AlignLeft | Icon::AlignCenter | Icon::AlignRight | Icon::AlignJustify | Icon::AlignAuto | Icon::VTop | Icon::VMiddle | Icon::VBottom | Icon::ListStyle | Icon::FileMissing | Icon::Replace | Icon::AutoCrop | Icon::CaretLeft | Icon::CaretRight | Icon::BorderAll | Icon::BorderInside | Icon::BorderOutside | Icon::BorderLeft | Icon::BorderCenter | Icon::BorderRight | Icon::BorderTop | Icon::BorderMiddle | Icon::BorderBottom | Icon::Reverse | Icon::RotateCw | Icon::RotateCcw | Icon::ArrowRight | Icon::ArrowLeft | Icon::ArrowDown | Icon::ArrowUp | Icon::ArrowDownRight | Icon::ArrowDownLeft | Icon::ArrowUpRight | Icon::ArrowUpLeft | Icon::Eyedropper | Icon::ColorSliders | Icon::ColorPalettes => {}
+        Icon::Insert | Icon::InsertText | Icon::AddPage | Icon::Category | Icon::Pivot | Icon::Organize | Icon::TrackChanges | Icon::WordCount | Icon::ObjectList => {}
     }
 }
 

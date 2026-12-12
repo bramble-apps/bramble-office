@@ -318,7 +318,7 @@ fn animate_state(app: &mut App, scene: &kn_model::SlideScene) -> Value {
                 let p = &b.params;
                 let dirs = crate::inspector::direction_options(e).map(|(opts, def)| {
                     let cur = if opts.iter().any(|o| o.0 == b.direction) { b.direction } else { def };
-                    json!({ "options": opts.iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "value": cur })
+                    json!({ "options": opts.iter().map(|o| json!([o.0, plain_label(&o.1)])).collect::<Vec<_>>(), "value": cur })
                 });
                 let delivery = app.doc.as_ref().map(|d| d.build_delivery(b.id)).unwrap_or(D::AllAtOnce);
                 let text_anim = match delivery {
@@ -546,4 +546,10 @@ pub fn set(app: &mut App, ctx: &egui::Context, key: &str, v: &Value) {
         "doc" => set_document(app, k, v),
         _ => {}
     }
+}
+
+/// A label without its icon-font characters (the Private Use plane icons the inspector shows
+/// beside some labels draw only in the app; callers of this API get the words).
+fn plain_label(s: &str) -> String {
+    s.chars().filter(|c| !('\u{F0000}'..='\u{FFFFD}').contains(c)).collect::<String>().trim().to_string()
 }

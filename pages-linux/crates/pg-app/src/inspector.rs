@@ -362,7 +362,9 @@ fn bookmarks_tab(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("✕").on_hover_text("Remove Bookmark").clicked() {
+                    let remove = ui.small_button(RichText::new("✕").color(egui::Color32::TRANSPARENT));
+                    crate::objinsp::paint_icon(ui, &remove, kn_ui::icons::Icon::Close);
+                    if remove.on_hover_text("Remove Bookmark").clicked() {
                         let fid = *id;
                         app.edit_pages("Remove Bookmark", |p, h| p.remove_bookmark(h, fid));
                     }

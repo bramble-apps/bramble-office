@@ -304,28 +304,46 @@ fn hpad(c: &Canvas) -> f32 {
     if c.edge_fit && c.fit == Fit::Width { 0.0 } else { PAD }
 }
 
+/// The document's width for pages `content` wide: the view's when they fit in it (centred, as
+/// Pages: no sideways scrolling while the pages fit, the margin beside them just narrower),
+/// else theirs with the margin each side. (Only adding the margin when the pages fit but their
+/// margins don't left the view scrolled to the left: the whole left margin, the right one cut.)
+fn doc_width(c: &Canvas, content: f32) -> f32 {
+    let view_w = c.size.x / c.zoom;
+    if content <= view_w { view_w } else { content + 2.0 * hpad(c) }
+}
+
+/// The document's width (see doc_width) for this layout.
+fn layout_width(c: &Canvas, l: &Layout) -> f32 {
+    let pw = l.setup.width;
+    if c.two_up {
+        doc_width(c, 2.0 * pw)
+    } else {
+        let widest = (0..l.pages.len()).map(|j| l.page_setup(j).width).fold(pw, f32::max);
+        doc_width(c, widest)
+    }
+}
+
 /// Page `i`'s rectangle in document points.
 pub fn page_rect(c: &Canvas, l: &Layout, i: usize) -> Rect {
     let (pw, ph) = (l.setup.width, l.setup.height);
-    let view_w = c.size.x / c.zoom;
     if c.two_up {
         // facing pages start on the right
         let off = usize::from(l.setup.facing_pages);
         let k = i + off;
         let (row, col) = (k / 2, k % 2);
-        let doc_w = (2.0 * pw + 2.0 * hpad(c)).max(view_w);
+        let doc_w = layout_width(c, l);
         let x = doc_w / 2.0 - pw + col as f32 * pw;
         Rect::from_min_size(pos2(x, PAD + row as f32 * (ph + PAD)), vec2(pw, ph))
     } else if l.pages.iter().any(|p| p.setup.is_some()) {
         // a Word document with pages of their own sizes (a landscape section): each page at
         // its size, centred, below the ones before it
-        let widest = (0..l.pages.len()).map(|j| l.page_setup(j).width).fold(pw, f32::max);
-        let doc_w = (widest + 2.0 * hpad(c)).max(view_w);
+        let doc_w = layout_width(c, l);
         let y: f32 = (0..i).map(|j| l.page_setup(j).height).sum();
         let s = l.page_setup(i);
         Rect::from_min_size(pos2((doc_w - s.width) / 2.0, PAD + y), vec2(s.width, s.height))
     } else {
-        let doc_w = (pw + 2.0 * hpad(c)).max(view_w);
+        let doc_w = layout_width(c, l);
         Rect::from_min_size(pos2((doc_w - pw) / 2.0, PAD + i as f32 * ph), vec2(pw, ph))
     }
 }
@@ -334,7 +352,7 @@ pub(crate) fn doc_size(c: &Canvas, l: &Layout) -> Vec2 {
     let n = l.page_count();
     let last = page_rect(c, l, n.saturating_sub(1));
     let first = page_rect(c, l, 0);
-    vec2(last.max.x.max(first.max.x) + hpad(c), last.max.y + PAD)
+    vec2(layout_width(c, l).max(last.max.x.max(first.max.x)), last.max.y + PAD)
 }
 
 impl Canvas {
