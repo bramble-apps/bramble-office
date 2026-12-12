@@ -338,10 +338,14 @@ pub fn page_rect(c: &Canvas, l: &Layout, i: usize) -> Rect {
     } else if l.pages.iter().any(|p| p.setup.is_some()) {
         // a Word document with pages of their own sizes (a landscape section): each page at
         // its size, centred, below the ones before it
+        // A page that fits the view stays centred in it, whatever the sideways scroll (which only
+        // the wider pages need); a wider page is centred in the document and scrolls.
         let doc_w = layout_width(c, l);
+        let view_w = c.size.x / c.zoom;
         let y: f32 = (0..i).map(|j| l.page_setup(j).height).sum();
         let s = l.page_setup(i);
-        Rect::from_min_size(pos2((doc_w - s.width) / 2.0, PAD + y), vec2(s.width, s.height))
+        let x = if s.width <= view_w { c.scroll.x + (view_w - s.width) / 2.0 } else { (doc_w - s.width) / 2.0 };
+        Rect::from_min_size(pos2(x, PAD + y), vec2(s.width, s.height))
     } else {
         let doc_w = layout_width(c, l);
         Rect::from_min_size(pos2((doc_w - pw) / 2.0, PAD + i as f32 * ph), vec2(pw, ph))
@@ -351,8 +355,8 @@ pub fn page_rect(c: &Canvas, l: &Layout, i: usize) -> Rect {
 pub(crate) fn doc_size(c: &Canvas, l: &Layout) -> Vec2 {
     let n = l.page_count();
     let last = page_rect(c, l, n.saturating_sub(1));
-    let first = page_rect(c, l, 0);
-    vec2(layout_width(c, l).max(last.max.x.max(first.max.x)), last.max.y + PAD)
+    // (the width from the widest page alone: a page that fits rides along with the scroll)
+    vec2(layout_width(c, l), last.max.y + PAD)
 }
 
 impl Canvas {

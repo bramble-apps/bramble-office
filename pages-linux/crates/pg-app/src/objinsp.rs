@@ -47,7 +47,7 @@ fn segmented(ui: &mut egui::Ui, labels: &[&str], cur: &mut usize, radius: f32) {
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, *cur == i, labels[i]));
         let sel = *cur == i;
         if sel {
-            p.rect_filled(r.shrink(1.0), radius - 1.0, theme::ACCENT());
+            p.rect_filled(r, radius, theme::ACCENT()); // (over the whole cell, its border too)
         } else if resp.hovered() {
             p.rect_filled(r.shrink(2.0), radius - 2.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
         }
@@ -969,7 +969,7 @@ pub(crate) fn icon_segments(ui: &mut egui::Ui, id: &str, n: usize, selected: Opt
         // ("align:0" and the like: the front ends know the icons)
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, sel, format!("{id}:{i}")));
         if sel {
-            p.rect_filled(r.shrink(1.0), 6.0, theme::ACCENT());
+            p.rect_filled(r, 7.0, theme::ACCENT()); // (over the whole cell, its border too)
         } else if resp.hovered() {
             p.rect_filled(r.shrink(2.0), 5.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
         }
@@ -1127,7 +1127,7 @@ pub(crate) fn text(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
                 let resp = ui.interact(r, ui.scope_id().with(("bius", i)), egui::Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, ["Bold", "Italic", "Underline", "Strikethrough"][i]));
                 if on {
-                    p.rect_filled(r.shrink(1.0), 6.0, theme::ACCENT());
+                    p.rect_filled(r, 7.0, theme::ACCENT()); // (over the whole cell, its border too)
                 } else if resp.hovered() {
                     p.rect_filled(r.shrink(2.0), 5.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
                 }

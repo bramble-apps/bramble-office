@@ -46,7 +46,7 @@ fn segmented(ui: &mut egui::Ui, labels: &[&str], cur: &mut usize, radius: f32) {
         let resp = ui.interact(r, ui.scope_id().with(("seg", labels.join("|"), i)), egui::Sense::click());
         let sel = *cur == i;
         if sel {
-            p.rect_filled(r.shrink(1.0), radius - 1.0, theme::ACCENT());
+            p.rect_filled(r, radius, theme::ACCENT()); // (over the whole cell, its border too)
         } else if resp.hovered() {
             p.rect_filled(r.shrink(2.0), radius - 2.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
         }
@@ -930,7 +930,7 @@ pub(crate) fn icon_segments(ui: &mut egui::Ui, id: &str, n: usize, selected: Opt
         let resp = ui.interact(r, ui.scope_id().with((id, i)), egui::Sense::click());
         let sel = selected == Some(i);
         if sel {
-            p.rect_filled(r.shrink(1.0), 6.0, theme::ACCENT());
+            p.rect_filled(r, 7.0, theme::ACCENT()); // (over the whole cell, its border too)
         } else if resp.hovered() {
             p.rect_filled(r.shrink(2.0), 5.0, theme::SEPARATOR());
         }
@@ -1470,7 +1470,7 @@ pub(crate) fn bius(ui: &mut egui::Ui, id: &str, run: &kn_model::CharStyle) -> Op
         let r = egui::Rect::from_min_size(egui::pos2(rect.min.x + cw * i as f32, rect.min.y), egui::vec2(cw, rect.height()));
         let resp = ui.interact(r, ui.scope_id().with((id, i)), egui::Sense::click());
         if on {
-            p.rect_filled(r.shrink(1.0), 6.0, theme::ACCENT());
+            p.rect_filled(r, 7.0, theme::ACCENT()); // (over the whole cell, its border too)
         } else if resp.hovered() {
             p.rect_filled(r.shrink(2.0), 5.0, theme::SEPARATOR());
         }

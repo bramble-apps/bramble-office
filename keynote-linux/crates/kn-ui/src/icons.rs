@@ -153,7 +153,7 @@ fn optical(icon: Icon) -> egui::Vec2 {
     match icon {
         Icon::Format => vec2(0.5, -0.85),
         // Letters' Insert: the plus sits above the lines, so the lines (the weight) read low
-        Icon::InsertText => vec2(0.0, -1.5), // (its lines measured 2.8 px below Add Page's centre at 2×)
+        Icon::InsertText => vec2(0.0, -1.1), // (raised; 1.5 was a touch high to the user)
         _ => egui::Vec2::ZERO,
     }
 }
@@ -223,10 +223,6 @@ pub fn glyph(icon: Icon) -> Option<char> {
         Icon::Outdent => '\u{F1F0D}', // bo.OUTDENT
         Icon::Indent => '\u{F1F09}', // bo.INDENT
         Icon::Connect => '\u{F1F03}', // bo.CONNECTION
-        Icon::Bold => '\u{F0544}', // ph.TEXT_B
-        Icon::Italic => '\u{F054E}', // ph.TEXT_ITALIC
-        Icon::Underline => '\u{F0555}', // ph.TEXT_UNDERLINE
-        Icon::Strike => '\u{F0550}', // ph.TEXT_STRIKETHROUGH
         Icon::FontGear => '\u{F02A1}', // ph.GEAR_FINE
         Icon::Plus => '\u{F0447}', // ph.PLUS
         Icon::Minus => '\u{F0392}', // ph.MINUS
@@ -718,8 +714,28 @@ pub fn draw(painter: &Painter, r: Rect, icon: Icon, color: Color32) {
             painter.circle_filled(p(r, 14.5, 10.0), 1.0 * k, color);
             painter.add(Shape::line(arc(r, 12.0, 12.5, 3.5, 0.3, PI - 0.3), s));
         }
+        // Bold / Italic / Underline / Strikethrough: the letters, as they were (the user kept these)
+        Icon::Bold | Icon::Underline | Icon::Strike => {
+            let c = r.center();
+            let font = if icon == Icon::Bold { egui::FontId::new(15.0, egui::FontFamily::Name("bold".into())) } else { egui::FontId::proportional(15.0) };
+            let lab = match icon { Icon::Bold => "B", Icon::Underline => "U", _ => "S" };
+            let g = painter.layout_no_wrap(lab.to_string(), font, color);
+            let pos = c - g.size() / 2.0;
+            painter.galley(pos, g.clone(), color);
+            if icon == Icon::Underline {
+                painter.line_segment([pos2(pos.x, pos.y + g.size().y - 2.0), pos2(pos.x + g.size().x, pos.y + g.size().y - 2.0)], Stroke::new(1.2, color));
+            }
+            if icon == Icon::Strike {
+                painter.line_segment([pos2(pos.x - 1.0, c.y), pos2(pos.x + g.size().x + 1.0, c.y)], Stroke::new(1.2, color));
+            }
+        }
+        Icon::Italic => {
+            // a slanted I
+            let c = r.center();
+            painter.line_segment([pos2(c.x + 2.5, c.y - 6.0), pos2(c.x - 2.5, c.y + 6.0)], Stroke::new(1.4, color));
+        }
         // (drawn as the icons they stand in for, above)
-        Icon::Bold | Icon::Italic | Icon::Underline | Icon::Strike | Icon::FontGear | Icon::Plus | Icon::Minus | Icon::Check | Icon::Close | Icon::AlignLeft | Icon::AlignCenter | Icon::AlignRight | Icon::AlignJustify | Icon::AlignAuto | Icon::VTop | Icon::VMiddle | Icon::VBottom | Icon::ListStyle | Icon::FileMissing | Icon::Replace | Icon::AutoCrop | Icon::CaretLeft | Icon::CaretRight | Icon::BorderAll | Icon::BorderInside | Icon::BorderOutside | Icon::BorderLeft | Icon::BorderCenter | Icon::BorderRight | Icon::BorderTop | Icon::BorderMiddle | Icon::BorderBottom | Icon::Reverse | Icon::RotateCw | Icon::RotateCcw | Icon::ArrowRight | Icon::ArrowLeft | Icon::ArrowDown | Icon::ArrowUp | Icon::ArrowDownRight | Icon::ArrowDownLeft | Icon::ArrowUpRight | Icon::ArrowUpLeft | Icon::Eyedropper | Icon::ColorSliders | Icon::ColorPalettes => {}
+        Icon::FontGear | Icon::Plus | Icon::Minus | Icon::Check | Icon::Close | Icon::AlignLeft | Icon::AlignCenter | Icon::AlignRight | Icon::AlignJustify | Icon::AlignAuto | Icon::VTop | Icon::VMiddle | Icon::VBottom | Icon::ListStyle | Icon::FileMissing | Icon::Replace | Icon::AutoCrop | Icon::CaretLeft | Icon::CaretRight | Icon::BorderAll | Icon::BorderInside | Icon::BorderOutside | Icon::BorderLeft | Icon::BorderCenter | Icon::BorderRight | Icon::BorderTop | Icon::BorderMiddle | Icon::BorderBottom | Icon::Reverse | Icon::RotateCw | Icon::RotateCcw | Icon::ArrowRight | Icon::ArrowLeft | Icon::ArrowDown | Icon::ArrowUp | Icon::ArrowDownRight | Icon::ArrowDownLeft | Icon::ArrowUpRight | Icon::ArrowUpLeft | Icon::Eyedropper | Icon::ColorSliders | Icon::ColorPalettes => {}
         Icon::Insert | Icon::InsertText | Icon::AddPage | Icon::Category | Icon::Pivot | Icon::Organize | Icon::TrackChanges | Icon::WordCount | Icon::ObjectList => {}
     }
 }

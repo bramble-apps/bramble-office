@@ -289,7 +289,7 @@ fn style_tab(app: &mut App, ui: &mut egui::Ui, t: &Target) {
                 let resp = ui.interact(r, ui.scope_id().with(("bius", i)), egui::Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, ["Bold", "Italic", "Underline", "Strikethrough"][i]));
                 if on {
-                    p.rect_filled(r.shrink(1.0), 6.0, theme::ACCENT());
+                    p.rect_filled(r, 7.0, theme::ACCENT()); // (over the whole cell, its border too)
                 } else if resp.hovered() {
                     p.rect_filled(r.shrink(2.0), 5.0, kn_ui::usertheme::color("control-hover-bg", theme::gray(0x40)));
                 }
