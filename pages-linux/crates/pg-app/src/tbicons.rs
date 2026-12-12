@@ -7,6 +7,11 @@ use egui::{pos2, vec2, Color32, Pos2, Rect, Shape, Stroke};
 
 /// Draw `id`'s glyph in `r` (a square); false when it has none of its own.
 pub fn draw(p: &egui::Painter, r: Rect, id: &str, col: Color32) -> bool {
+    // the suite's icon font has an icon for each of these (kn_ui::icons, the same in every
+    // app): these strokes only stand in until it is loaded
+    if kn_ui::icons::font_loaded(p.ctx()) {
+        return false;
+    }
     let s = r.width();
     let w = (s * 0.075).max(1.3);
     let st = Stroke::new(w, col);
