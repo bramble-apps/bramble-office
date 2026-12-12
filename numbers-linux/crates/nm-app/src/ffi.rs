@@ -470,6 +470,20 @@ pub extern "C" fn vl_key(name: *const c_char, shift: bool, ctrl: bool, alt: bool
     })
 }
 
+/// A hardware keyboard's press as the menus write it ("Alt+/", "Ctrl+Shift+K", "F5"): runs the
+/// menu command that has it now (Settings > Shortcuts' custom shortcut, else its default) and
+/// returns 1; 0 when no command has it (the press goes on as a key or typing).
+#[unsafe(no_mangle)]
+pub extern "C" fn vl_shortcut(chord: *const c_char) -> i32 {
+    let chord = arg(chord);
+    with(|h| {
+        let Some(cmd) = kn_ui::keys::command_for(&chord, &crate::menus::key_commands()) else { return 0 };
+        let ctx = h.ctx.clone();
+        crate::menus::run(&mut h.app, &ctx, &cmd);
+        1
+    })
+}
+
 /// Pasted text (the system clipboard), as Edit > Paste.
 #[unsafe(no_mangle)]
 pub extern "C" fn vl_paste(text: *const c_char) {

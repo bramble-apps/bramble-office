@@ -597,7 +597,7 @@ fn settings_state(app: &App) -> Value {
         })
         .collect();
     let theme_name = theme::COLOR_THEMES.iter().skip(1).find(|t| t.0 == l.color_theme).map(|t| t.1).unwrap_or("Numbers Green");
-    json!({
+    let mut v = json!({
         "id": "settings",
         "title": "Settings",
         "app": "Values",
@@ -636,7 +636,18 @@ fn settings_state(app: &App) -> Value {
         "spell_check": s.spell_check,
         "grammar": s.grammar,
         "autocorrect": s.autocorrect,
-    })
+    });
+    // Settings > Shortcuts: what Enter and Alt+Enter do in a cell, Enter on a selected cell
+    // (settings.rs shortcuts_tab), and the menus' commands with their shortcuts (kn_ui::keys)
+    // (set apart: one json! this long passes the macro's recursion limit)
+    v["cell_enter"] = json!(s.cell_enter);
+    v["cell_alt_enter"] = json!(s.cell_alt_enter);
+    v["selected_enter"] = json!(s.selected_enter);
+    v["cell_enter_names"] = json!(crate::settings::CELL_ENTER);
+    v["cell_alt_enter_names"] = json!(crate::settings::CELL_ALT_ENTER);
+    v["selected_enter_names"] = json!(crate::settings::SELECTED_ENTER);
+    v["keys"] = kn_ui::keys::data(&crate::menus::key_commands(), &s.keys);
+    v
 }
 
 /// A setting changed in the Settings window ("settings.<field>"), saved as the desktop does;
@@ -681,6 +692,16 @@ fn set_setting(app: &mut App, ctx: &egui::Context, field: &str, v: &Value) {
         "spell_check" => s.spell_check = b,
         "grammar" => s.grammar = b,
         "autocorrect" => s.autocorrect = b,
+        "cell_enter" => s.cell_enter = (n as u8).min(crate::settings::CELL_ENTER.len() as u8 - 1),
+        "cell_alt_enter" => s.cell_alt_enter = (n as u8).min(crate::settings::CELL_ALT_ENTER.len() as u8 - 1),
+        "selected_enter" => s.selected_enter = (n as u8).min(crate::settings::SELECTED_ENTER.len() as u8 - 1),
+        // a change on Settings > Shortcuts ({op, name, chord}: kn_ui::keys::act)
+        "keys" => {
+            let fixed = crate::menus::fixed_keys(s);
+            if kn_ui::keys::act(&crate::menus::key_commands(), &fixed, &mut s.keys, v) {
+                kn_ui::keys::set_active(&s.keys);
+            }
+        }
         _ => {}
     }
     if app.look != look0 {

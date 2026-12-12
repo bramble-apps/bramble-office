@@ -476,6 +476,8 @@ fn settings_state(app: &App) -> Value {
         "spell_check": s.spell_check,
         "grammar": s.grammar,
         "autocorrect": s.autocorrect,
+        // Settings > Shortcuts (kn_ui::keys): the menus' commands with their shortcuts
+        "keys": kn_ui::keys::data(&crate::menus::key_commands(), &s.keys),
     })
 }
 
@@ -534,6 +536,12 @@ fn set_setting(app: &mut App, ctx: &egui::Context, field: &str, v: &Value) {
         "spell_check" => s.spell_check = b,
         "grammar" => s.grammar = b,
         "autocorrect" => s.autocorrect = b,
+        // a change on Settings > Shortcuts ({op, name, chord}: kn_ui::keys::act)
+        "keys" => {
+            if kn_ui::keys::act(&crate::menus::key_commands(), &crate::menus::fixed_keys(), &mut s.keys, v) {
+                kn_ui::keys::set_active(&s.keys);
+            }
+        }
         _ => {}
     }
     if app.look != look0 {

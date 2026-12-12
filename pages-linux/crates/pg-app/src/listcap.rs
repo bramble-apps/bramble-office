@@ -55,6 +55,39 @@ pub(crate) const NUMBER_FORMATS: [(u64, &str); 12] = [
     (13, "(a) (b) (c)"),
 ];
 
+/// Starts a list of kind `k` (Text Bullet 2, Image Bullet 1, Numbers 3) where there's none: the
+/// document's list style of that kind (a bullet, numbers or an image), its level set to the
+/// kind if the style's differs (the No Bullet pop-up; also the Android app's).
+pub(crate) fn start_list(app: &mut App, t: &Target, k: u64) {
+    let (_, level) = app.doc().map(|d| pg_core::edit::list_at(d, t.storage, t.a)).unwrap_or((None, 0));
+    let lists = app.doc().map(pg_core::edit::list_styles).unwrap_or_default();
+    let markers: Vec<(ObjId, String, String)> = lists.iter().map(|(id, n)| (*id, n.clone(), app.doc().map(|d| pg_core::edit::list_marker(d, *id)).unwrap_or_default())).collect();
+    let pick = markers
+        .iter()
+        .filter(|(_, n, _)| n != "None")
+        .find(|(id, n, mark)| {
+            let numbered = mark.chars().next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '(');
+            let kind = app.doc().map(|d| pg_core::edit::list_level(d, *id, 0).kind);
+            kind == Some(k)
+                || match k {
+                    3 => numbered,
+                    1 => n.to_lowercase().contains("image"),
+                    _ => !numbered && !n.to_lowercase().contains("image"),
+                }
+        })
+        .or_else(|| markers.iter().find(|(_, n, _)| n != "None"))
+        .map(|m| m.0);
+    if let Some(id) = pick {
+        let (st, a, b) = (t.storage, t.a, t.b);
+        app.edit("List", |d, h| {
+            pg_core::edit::set_list_style(d, h, st, a, b, Some(id));
+            if pg_core::edit::list_level(d, id, level).kind != k {
+                pg_core::edit::set_list_level(d, h, st, a, b, level, &|l| l.kind = k);
+            }
+        });
+    }
+}
+
 pub fn bullets_section(app: &mut App, ui: &mut egui::Ui, t: &Target) {
     let (list, level) = app.doc().map(|d| pg_core::edit::list_at(d, t.storage, t.a)).unwrap_or((None, 0));
     let lists = app.doc().map(pg_core::edit::list_styles).unwrap_or_default();
@@ -122,25 +155,7 @@ pub fn bullets_section(app: &mut App, ui: &mut egui::Ui, t: &Target) {
         let (mut bi, mut ti) = (0.0, 0.0);
         ui.add_enabled_ui(false, |ui| indents_row(ui, &mut bi, &mut ti));
         if let Some(k) = start {
-            // the document's list style of that kind (a bullet, numbers or an image)
-            let pick = markers.iter().filter(|(_, n, _)| n != "None").find(|(id, n, mark)| {
-                let numbered = mark.chars().next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '(');
-                let kind = app.doc().map(|d| pg_core::edit::list_level(d, *id, 0).kind);
-                kind == Some(k) || match k {
-                    3 => numbered,
-                    1 => n.to_lowercase().contains("image"),
-                    _ => !numbered && !n.to_lowercase().contains("image"),
-                }
-            }).or_else(|| markers.iter().find(|(_, n, _)| n != "None")).map(|m| m.0);
-            if let Some(id) = pick {
-                let (st, a, b) = (t.storage, t.a, t.b);
-                app.edit("List", |d, h| {
-                    pg_core::edit::set_list_style(d, h, st, a, b, Some(id));
-                    if pg_core::edit::list_level(d, id, level).kind != k {
-                        pg_core::edit::set_list_level(d, h, st, a, b, level, &|l| l.kind = k);
-                    }
-                });
-            }
+            start_list(app, t, k);
         }
         return;
     };

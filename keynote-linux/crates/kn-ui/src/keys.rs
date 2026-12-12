@@ -785,6 +785,101 @@ fn row(ui: &mut egui::Ui, c: &Command, commands: &[Command], b: &mut Bindings, s
     });
 }
 
+/// A combination waiting on the conflict prompt of a front end that draws the page itself
+/// ([`data`] / [`act`]): command, chord, what it runs into.
+static PENDING: RwLock<Option<(String, Chord, Check)>> = RwLock::new(None);
+
+/// Settings > Shortcuts as data, for front ends that draw the page themselves (the Android
+/// apps): every listed command by menu with its shortcut now, its default and whether it's
+/// custom; how many are custom; and the conflict prompt waiting on an answer, if any (what the
+/// combination runs into, and whether Swap is offered).
+pub fn data(commands: &[Command], b: &Bindings) -> serde_json::Value {
+    use serde_json::json;
+    let rows: Vec<serde_json::Value> = commands
+        .iter()
+        .filter(|c| c.listed)
+        .map(|c| json!({"menu": c.menu, "name": c.name, "label": c.label, "shortcut": b.shortcut(&c.name, c.default.as_deref()), "default": c.default.as_deref().map(|d| normalize(d).unwrap_or_else(|| d.to_string())), "custom": b.is_custom(&c.name)}))
+        .collect();
+    let pending = PENDING.read().ok().and_then(|p| p.clone()).map(|(cmd, chord, chk)| {
+        let t = chord.text();
+        let mut lines: Vec<String> = chk.taken.iter().map(|n| format!("{t} is already the shortcut for {}.", full_name(commands, n))).collect();
+        lines.extend(chk.fixed.iter().map(|f| format!("{t} also {f}.")));
+        let def = default_of(commands, &cmd);
+        let swap = match (b.chord(&cmd, def), chk.taken.as_slice()) {
+            (Some(old), [other]) => Some(format!("{} gets {}", full_name(commands, other), old.text())),
+            _ => None,
+        };
+        json!({"name": cmd, "chord": t, "refused": chk.refused, "lines": lines, "warnings": chk.warnings, "taken": !chk.taken.is_empty(), "swap": swap})
+    });
+    json!({"commands": rows, "changed": b.len(), "pending": pending})
+}
+
+/// A change on a front end's Shortcuts page ([`data`]): `{"op": …, "name": command, "chord":
+/// "Ctrl+Alt+K"}`. `press` gives the command the combination (checked first: a conflict waits
+/// on the prompt, answered by `swap`, `replace`, `use` or `cancel`); `clear` leaves it without
+/// one; `reset` and `resetAll` restore defaults. Returns whether `b` changed.
+pub fn act(commands: &[Command], fixed: &[Fixed], b: &mut Bindings, v: &serde_json::Value) -> bool {
+    let before = b.clone();
+    let op = v.get("op").and_then(|x| x.as_str()).unwrap_or_default();
+    let name = v.get("name").and_then(|x| x.as_str()).unwrap_or_default().to_string();
+    let pending = PENDING.read().ok().and_then(|p| p.clone());
+    let mut keep_pending = false;
+    match op {
+        "press" => {
+            let def = default_of(commands, &name);
+            match v.get("chord").and_then(|x| x.as_str()).and_then(Chord::parse) {
+                Some(c) if b.chord(&name, def) != Some(c) => {
+                    let chk = check(c, &name, commands, b, fixed);
+                    if chk.is_clear() {
+                        b.set(&name, Some(c), def);
+                    } else {
+                        if let Ok(mut p) = PENDING.write() {
+                            *p = Some((name, c, chk));
+                        }
+                        keep_pending = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        "clear" => b.set(&name, None, default_of(commands, &name)),
+        "reset" => b.reset(&name),
+        "resetAll" => b.reset_all(),
+        "swap" | "replace" | "use" => {
+            if let Some((cmd, chord, chk)) = pending {
+                let def = default_of(commands, &cmd);
+                if op == "swap" {
+                    if let (Some(old), [other]) = (b.chord(&cmd, def), chk.taken.as_slice()) {
+                        b.set(other, Some(old), default_of(commands, other));
+                    }
+                } else if op == "replace" {
+                    for o in &chk.taken {
+                        b.set(o, None, default_of(commands, o));
+                    }
+                }
+                if chk.refused.is_none() {
+                    b.set(&cmd, Some(chord), def);
+                }
+            }
+        }
+        _ => {}
+    }
+    if !keep_pending {
+        if let Ok(mut p) = PENDING.write() {
+            *p = None;
+        }
+    }
+    *b != before
+}
+
+/// A hardware keyboard's press on a front end that isn't egui ("Alt+/", "Ctrl+Shift+K"): the
+/// command among `commands` that has it now (its custom shortcut, else its default), if any.
+pub fn command_for(chord: &str, commands: &[Command]) -> Option<String> {
+    let c = Chord::parse(chord)?;
+    let b = ACTIVE.read().ok()?.clone();
+    commands.iter().find(|k| b.chord(&k.name, k.default.as_deref()) == Some(c)).map(|k| k.name.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -998,6 +1093,27 @@ mod tests {
         assert_eq!(back, b);
         assert_eq!(back.shortcut("Quit Values", Some("Ctrl+Q")), None);
         assert_eq!(back.shortcut("Odd = 100%", None).as_deref(), Some("F7"));
+    }
+
+    #[test]
+    fn page_as_data() {
+        let k = cmds();
+        let mut b = Bindings::default();
+        // a free combination is taken at once
+        assert!(act(&k, &[], &mut b, &serde_json::json!({"op": "press", "name": "Show Rulers", "chord": "Ctrl+Alt+K"})));
+        assert_eq!(b.shortcut("Show Rulers", None).as_deref(), Some("Ctrl+Alt+K"));
+        // one Bold has waits on the prompt; Swap gives Bold Rulers' old one
+        assert!(!act(&k, &[], &mut b, &serde_json::json!({"op": "press", "name": "Show Rulers", "chord": "Ctrl+B"})));
+        let d = data(&k, &b);
+        assert_eq!(d["pending"]["name"], "Show Rulers");
+        assert!(d["pending"]["swap"].as_str().is_some_and(|s| s.contains("Ctrl+Alt+K")));
+        assert!(act(&k, &[], &mut b, &serde_json::json!({"op": "swap"})));
+        assert_eq!(b.shortcut("Font > Bold", Some("Ctrl+B")).as_deref(), Some("Ctrl+Alt+K"));
+        assert_eq!(b.shortcut("Show Rulers", None).as_deref(), Some("Ctrl+B"));
+        assert!(data(&k, &b)["pending"].is_null());
+        assert_eq!(data(&k, &b)["changed"], 2);
+        assert!(act(&k, &[], &mut b, &serde_json::json!({"op": "resetAll"})));
+        assert!(b.is_empty());
     }
 
     #[test]

@@ -326,6 +326,12 @@ fn set_text(app: &mut App, k: &str, v: &Value) {
             let l = id();
             app.edit("List", |d, h| pg_core::edit::set_list_style(d, h, st, t.a, t.b, l));
         }
+        // a list started from the No Bullet pop-up (its kind)
+        "listStart" => {
+            if let Some(k) = v.as_u64().filter(|k| *k != 0) {
+                crate::listcap::start_list(app, &t, k);
+            }
+        }
         "listLevel" => {
             let (list, level) = app.doc().map(|d| pg_core::edit::list_at(d, st, t.a)).unwrap_or((None, 0));
             let Some(list) = list else { return };

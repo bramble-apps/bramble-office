@@ -115,6 +115,8 @@ fn settings_state(app: &App) -> Value {
         "grammar": s.grammar,
         "autocorrect": s.auto_correct,
         "exit_after_last_slide": s.exit_after_last_slide,
+        // Settings > Shortcuts (kn_ui::keys): the menus' commands with their shortcuts
+        "keys": kn_ui::keys::data(&crate::menus::key_commands(), &s.keys),
     })
 }
 
@@ -158,6 +160,12 @@ fn set_setting(app: &mut App, ctx: &egui::Context, field: &str, v: &Value) {
         "grammar" => s.grammar = b,
         "autocorrect" => s.auto_correct = b,
         "exit_after_last_slide" => s.exit_after_last_slide = b,
+        // a change on Settings > Shortcuts ({op, name, chord}: kn_ui::keys::act)
+        "keys" => {
+            if kn_ui::keys::act(&crate::menus::key_commands(), &crate::menus::fixed_keys(), &mut s.keys, v) {
+                kn_ui::keys::set_active(&s.keys);
+            }
+        }
         _ => return,
     }
     app.settings.save();
