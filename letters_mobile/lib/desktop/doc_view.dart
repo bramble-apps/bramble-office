@@ -20,6 +20,7 @@ import 'package:flutter/services.dart';
 import '../engine.dart';
 import 'canvas_controls.dart';
 import 'edit_menu.dart';
+import 'grammar.dart';
 import 'look.dart';
 import 'touch_menu.dart';
 import 'table_chrome.dart';
@@ -157,6 +158,20 @@ class DocViewState extends State<DocView> with TickerProviderStateMixin {
 
   final _repaint = ValueNotifier(0);
 
+  // ---- grammar, spelling and Readability (grammar.dart) ----
+  /// The marks on the pages in view (grammarapi marks), null until first read.
+  Map<String, dynamic>? _gm;
+
+  /// The card of the mark tapped (grammarapi card), null when none is open.
+  Map<String, dynamic>? _card;
+
+  /// When the text last changed (the paragraph typed in gets its grammar after a pause, 0.6 s
+  /// as the desktop's), the pages the marks were read for, and the timer to read them again.
+  DateTime _editedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  int _gmVersion = -1;
+  String _gmPages = '';
+  Timer? _gmTimer;
+
   // ---- a drag going on ----
   /// What's being dragged (the strips leave it out while it is: their keys are asked again).
   String _dragSig = '';
@@ -179,6 +194,7 @@ class DocViewState extends State<DocView> with TickerProviderStateMixin {
     _fling.dispose();
     _blink.dispose();
     _movieTimer?.cancel();
+    _gmTimer?.cancel();
     _movie?.dispose();
     _input.dispose();
     _slideEnd?.cancel();
@@ -192,7 +208,89 @@ class DocViewState extends State<DocView> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  void _paint() => _repaint.value++;
+  void _paint() {
+    _repaint.value++;
+    // (scrolled to other pages: their marks)
+    if (_gm != null && _visiblePages() != _gmPages) _readMarks();
+  }
+
+  /// The pages in view now, "first last".
+  String _visiblePages() {
+    final vis = _visibleDoc();
+    int? first, last;
+    for (var p = 0; p < _pages.length; p++) {
+      if (!_pages[p].overlaps(vis)) continue;
+      first ??= p;
+      last = p;
+    }
+    return first == null ? '' : '$first $last';
+  }
+
+  /// The grammar, spelling and Readability marks on the pages in view, read again; while Harper
+  /// is still reading (or typing hasn't paused) they're read again soon.
+  void _readMarks() {
+    final v = _ov['version'];
+    final now = DateTime.now();
+    if (v is int && v != _gmVersion) {
+      if (_gmVersion >= 0) {
+        _editedAt = now;
+        // (an edit closes the card, as the desktop's)
+        if (_card != null) {
+          _card = null;
+          e.grammar('close');
+        }
+      }
+      _gmVersion = v;
+    }
+    final pages = _visiblePages();
+    _gmPages = pages;
+    final settled = now.difference(_editedAt).inMilliseconds >= 600;
+    if (pages.isEmpty) {
+      _gm = {'marks': const []};
+    } else {
+      final fl = pages.split(' ');
+      _gm = (e.grammar('marks', {'first': int.parse(fl[0]), 'last': int.parse(fl[1]), 'settled': settled}) as Map<String, dynamic>?) ?? {'marks': const []};
+    }
+    _gmTimer?.cancel();
+    final wait = !settled ? 620 - now.difference(_editedAt).inMilliseconds : ((_gm!['pending'] as int? ?? 0) > 0 ? 250 : 0);
+    if (wait > 0) {
+      _gmTimer = Timer(Duration(milliseconds: wait), () {
+        if (!mounted) return;
+        _readMarks();
+        _repaint.value++;
+      });
+    }
+  }
+
+  /// A tap on mark `i`: its card (the Problems pane's Grammar side open: its card there).
+  void _openCard(int i) {
+    final c = e.grammar('open', {'i': i});
+    if (c is Map<String, dynamic> && c['focus'] != true) {
+      setState(() => _card = c);
+    } else {
+      _card = null;
+      widget.onChanged();
+    }
+  }
+
+  void _closeCard() {
+    if (_card == null) return;
+    e.grammar('close');
+    setState(() => _card = null);
+  }
+
+  /// A card's button: its fix, Ignore, Ignore Rule…
+  void _cardAct(String action) {
+    e.grammar('act', {'action': action});
+    setState(() => _card = null);
+    refresh();
+  }
+
+  /// The card's words, in the view (local).
+  List<Rect> _cardLines() => [
+        for (final r in (_card?['rects'] as List? ?? []))
+          if (((r as List)[0] as num).toInt() < _pages.length) Rect.fromPoints(_toLocal((r[0] as num).toInt(), (r[1] as num).toDouble(), (r[2] as num).toDouble()), _toLocal((r[0] as num).toInt(), (r[3] as num).toDouble(), (r[4] as num).toDouble())),
+      ];
 
   // ---------------------------------------------------------------- the engine's state
 
@@ -204,6 +302,7 @@ class DocViewState extends State<DocView> with TickerProviderStateMixin {
     _readGeometry(g);
     _setOverlays(e.overlays());
     _table = e.table();
+    _readMarks();
     final s = g['scroll'] as List?;
     if (s != null && _pinchZoom == null) {
       final want = Offset((s[0] as num).toDouble(), (s[1] as num).toDouble());
@@ -775,9 +874,17 @@ class DocViewState extends State<DocView> with TickerProviderStateMixin {
     e.pointer(1, v.dx, v.dy);
     e.pointer(2, v.dx, v.dy);
     refresh();
+    final rects = (_ov['rects'] as List? ?? []).isNotEmpty;
+    // a tap on a marked word (the caret put there, nothing selected): its card
+    if (!again && !rects && _ov['caret'] != null) {
+      final m = grammarMarkAt(_gm, at, _toLocal, _pages.length, slop: touch ? 6 : 1);
+      if (m != null) {
+        _openCard(m);
+        if (_card != null) return;
+      }
+    }
     if (e.status()['editingText'] == true) showKeyboard();
     if (!touch) return;
-    final rects = (_ov['rects'] as List? ?? []).isNotEmpty;
     // a double tap's word; a tap on the caret where it was, or on the objects selected
     if ((again && rects) || (!_menuWasUp && !rects && _ov['caret'] != null && jsonEncode(_ov['caret']) == caret && _nearCaret(at)) || (!_menuWasUp && objs.isNotEmpty && _objSig() == objs)) {
       _showMenu(at);
@@ -1158,6 +1265,7 @@ class DocViewState extends State<DocView> with TickerProviderStateMixin {
             // any touch on the page closes the edit menu (a tap on the selection may reopen it)
             _menuWasUp = _menu != null || _listMenuUp;
             _hideMenu();
+            _closeCard();
             _fingers++;
             if (_fingers > 1) _multi = true;
           },
@@ -1291,6 +1399,16 @@ class DocViewState extends State<DocView> with TickerProviderStateMixin {
             ),
           ),
         ),
+        // a tapped mark's card (grammar_ui::popover)
+        if (_card != null && _pinchZoom == null)
+          Positioned.fill(
+            child: ValueListenableBuilder<int>(
+              valueListenable: _repaint,
+              builder: (ctx, _, _) => _card == null
+                  ? const SizedBox.shrink()
+                  : GrammarCard(card: _card!, lines: _cardLines(), bounds: Rect.fromLTWH(0, _top, _view.width, _view.height), onAct: _cardAct, onClose: _closeCard),
+            ),
+          ),
         // the edit menu over the selection (kept with the keyboard up while it's tapped)
         if (_menu != null && _pinchZoom == null)
           Positioned.fill(
@@ -1431,9 +1549,12 @@ class _DocPainter extends CustomPainter {
       if (v[0].toInt() >= np) continue;
       canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromPoints(at(v[0].toInt(), v[1], v[2]), at(v[0].toInt(), v[3], v[4])), const Radius.circular(2)), Paint()..color = l[5] == true ? const Color.fromARGB(170, 0xff, 0xd6, 0x00) : const Color.fromARGB(110, 0xff, 0xe8, 0x70));
     }
-    // misspelled words: red dots along their baseline
+    // misspelled words, grammar and style (dots in the kind's colour), Readability's tints
+    final gm = s._gm;
+    if (gm != null) paintGrammarMarks(canvas, gm, at, np, z);
+    // (before the marks are read: misspelled words, red dots along their baseline)
     final k = z.clamp(0.8, 1.6);
-    for (final r in (ov['spell'] as List? ?? [])) {
+    for (final r in (gm != null ? const [] : (ov['spell'] as List? ?? []))) {
       final v = _l(r);
       if (v[0].toInt() >= np) continue;
       final a = at(v[0].toInt(), v[1], v[3]), b = at(v[0].toInt(), v[2], v[3]);

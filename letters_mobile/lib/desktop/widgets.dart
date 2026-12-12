@@ -592,23 +592,34 @@ class DSegmented extends StatelessWidget {
           height: 40,
           // (in a card the card is the track: only the chosen segment is filled)
           decoration: glass || _InCard.of(context) ? null : BoxDecoration(color: touchFill(look), borderRadius: BorderRadius.circular(r)),
-          child: Row(children: [
-            for (var i = 0; i < labels.length; i++)
-              Expanded(
-                child: _Press(
+          child: LayoutBuilder(builder: (ctx, box) {
+            Widget seg(int i) => _Press(
                   onTap: () => onPick(i),
                   builder: (down) {
                     final sel = cur == i;
                     return Container(
                       margin: const EdgeInsets.all(3),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
                       decoration: BoxDecoration(color: sel ? look.accent : (down ? look.hover : null), borderRadius: BorderRadius.circular(r - 3)),
                       alignment: Alignment.center,
                       child: Text(labels[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: Look.font(15, sel ? Colors.white : look.text)),
                     );
                   },
-                ),
-              ),
-          ]),
+                );
+            // (too many to fit a phone's width at equal sizes: each as wide as its label, and
+            // the row scrolls sideways)
+            final widths = [for (final l in labels) (TextPainter(text: TextSpan(text: l, style: Look.font(15, look.text)), textDirection: TextDirection.ltr, maxLines: 1)..layout()).width + 26];
+            final each = box.maxWidth / labels.length;
+            if (box.hasBoundedWidth && widths.any((w) => w > each)) {
+              final total = widths.fold(0.0, (a, b) => a + b);
+              final grow = total < box.maxWidth ? (box.maxWidth - total) / labels.length : 0.0;
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [for (var i = 0; i < labels.length; i++) SizedBox(width: widths[i] + grow, child: seg(i))]),
+              );
+            }
+            return Row(children: [for (var i = 0; i < labels.length; i++) Expanded(child: seg(i))]);
+          }),
         ),
       ),
       SizedBox(height: _InCard.of(context) ? 0 : math.min(after, 12)),

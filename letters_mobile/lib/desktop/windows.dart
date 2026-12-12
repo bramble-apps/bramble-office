@@ -17,6 +17,7 @@ import '../engine.dart';
 import '../sync.dart';
 import 'colors.dart';
 import 'glide.dart';
+import 'grammar.dart' show GrammarSettings;
 import 'hub.dart';
 import 'icons.dart';
 import 'inspector.dart' show InspectorSheet;
@@ -392,7 +393,7 @@ class _WindowsState extends State<Windows> {
                 onClose: () => _press(w['id'] as String, 'close'),
                 child: w['id'] == 'hub'
                     ? ContentHub(w: w as Map<String, dynamic>, sheet: true, set: (k, [v]) => _press('hub', k, v))
-                    : TouchScope(child: _SettingsBody(w: w as Map<String, dynamic>, sheet: true, sync: widget.sync, set: (k, v) => _press('settings', k, v))),
+                    : TouchScope(child: _SettingsBody(w: w as Map<String, dynamic>, sheet: true, sync: widget.sync, engine: widget.engine, set: (k, v) => _press('settings', k, v))),
               ),
             )
           else
@@ -438,7 +439,7 @@ class _WindowsState extends State<Windows> {
       'password' => _PasswordBody(key: const ValueKey('password'), w: w, press: (b, [v = const {}]) => _press(id, b, v)),
       'setPassword' => _SetPasswordBody(key: const ValueKey('setPassword'), w: w, press: (b, [v = const {}]) => _press(id, b, v)),
       'about' => _AboutBody(w: w),
-      'settings' => TouchScope(child: _SettingsBody(w: w, sync: widget.sync, set: (k, v) => _press(id, k, v))),
+      'settings' => TouchScope(child: _SettingsBody(w: w, sync: widget.sync, engine: widget.engine, set: (k, v) => _press(id, k, v))),
       'spelling' => _SpellingBody(w: w, set: (k, [v]) => _press(id, k, v)),
       'versions' => _VersionsBody(w: w, set: (k, [v]) => _press(id, k, v)),
       'fonts' => _FontsBody(w: w, set: (k, [v]) => _press(id, k, v)),
@@ -575,10 +576,14 @@ class _Selectable extends StatelessWidget {
   }
 }
 
-/// Letters > Settings…: General / Rulers / Auto-Correction / Sync (sync.dart), each a two-column grid (16 by 8).
+/// Letters > Settings…: General / Rulers / Auto-Correction / Grammar (grammar.dart) / Sync
+/// (sync.dart), each a two-column grid (16 by 8).
 class _SettingsBody extends StatefulWidget {
-  const _SettingsBody({required this.w, required this.set, this.sheet = false, this.sync});
+  const _SettingsBody({required this.w, required this.set, this.sheet = false, this.sync, this.engine});
   final Map<String, dynamic> w;
+
+  /// The engine, for the Grammar tab (Harper's rules: lt_grammar).
+  final Engine? engine;
 
   /// The Sync tab's account and syncs (no tab without one).
   final SyncRunner? sync;
@@ -614,11 +619,12 @@ class _SettingsBodyState extends State<_SettingsBody> {
         : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [for (final (i, k) in kids.indexed) ...[if (i > 0) const SizedBox(height: 6), k]]);
     final rows = <(String, Widget)>[];
     // (the Sync tab: only with an account to show)
-    final tabs = ['General', 'Rulers', 'Auto-Correction', if (widget.sync != null) 'Sync'];
+    final tabs = ['General', 'Rulers', 'Auto-Correction', if (widget.engine != null) 'Grammar', if (widget.sync != null) 'Sync'];
     if (_tab >= tabs.length) _tab = 0;
     final syncTab = tabs[_tab] == 'Sync';
-    switch (_tab) {
-      case 0:
+    final grammarTab = tabs[_tab] == 'Grammar';
+    switch (tabs[_tab]) {
+      case 'General':
         final themes = [for (final t in w['themes'] as List) t as Map<String, dynamic>];
         rows.addAll([
           ('Appearance:', TouchScope.of(context) ? col([_Radio(!b('dark'), 'Light', () => widget.set('dark', false)), _Radio(b('dark'), 'Dark', () => widget.set('dark', true))]) : Row(children: [_Radio(!b('dark'), 'Light', () => widget.set('dark', false)), const SizedBox(width: 8), _Radio(b('dark'), 'Dark', () => widget.set('dark', true))])),
@@ -730,7 +736,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
           ),
           ('Author:', Align(alignment: Alignment.centerLeft, child: DTextField(controller: _author, width: 240, hint: 'Name shown on comments', onChanged: (t) => widget.set('author', t)))),
         ]);
-      case 1:
+      case 'Rulers':
         const names = ['Centimeters', 'Inches', 'Points', 'Millimeters'];
         rows.addAll([
           (
@@ -752,7 +758,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
             ]),
           ),
         ]);
-      case 2:
+      case 'Auto-Correction':
         rows.addAll([
           (
             'Formatting:',
@@ -799,7 +805,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
         if (widget.sheet) const SizedBox(height: 8),
         DSegmented(labels: tabs, cur: _tab, radius: 16, onPick: (i) => setState(() => _tab = i)),
         const SizedBox(height: kTouchGap),
-        Flexible(fit: widget.sheet ? FlexFit.tight : FlexFit.loose, child: SingleChildScrollView(child: syncTab ? SyncSection(sync: widget.sync!) : EguiColumn(children: kids))),
+        Flexible(fit: widget.sheet ? FlexFit.tight : FlexFit.loose, child: SingleChildScrollView(child: syncTab ? SyncSection(sync: widget.sync!) : grammarTab ? GrammarSettings(engine: widget.engine!) : EguiColumn(children: kids))),
       ]);
       if (widget.sheet) return ScaledBox(k: 0.8, child: body);
       return SizedBox(
@@ -821,6 +827,8 @@ class _SettingsBodyState extends State<_SettingsBody> {
         const DSpace(6),
         if (syncTab)
           SyncSection(sync: widget.sync!)
+        else if (grammarTab)
+          ConstrainedBox(constraints: const BoxConstraints(maxHeight: 520), child: SingleChildScrollView(child: TouchScope(child: GrammarSettings(engine: widget.engine!))))
         else
         Table(
           columnWidths: const {0: IntrinsicColumnWidth(), 1: FlexColumnWidth()},

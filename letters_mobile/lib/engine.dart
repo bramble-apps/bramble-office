@@ -100,6 +100,7 @@ class Engine {
   late final _thumbnail = _lib.lookupFunction<Pointer<Uint8> Function(Uint64, Uint32, Pointer<Uint32>), Pointer<Uint8> Function(int, int, Pointer<Uint32>)>('lt_thumbnail');
   late final _freeBytes = _lib.lookupFunction<Void Function(Pointer<Uint8>, Uint32), void Function(Pointer<Uint8>, int)>('lt_free_bytes');
   late final _chrome = _lib.lookupFunction<_S, Pointer<Utf8> Function()>('lt_chrome');
+  late final _grammar = _lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>), Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>('lt_grammar');
   late final _mediaFrame = _lib.lookupFunction<Uint64 Function(Pointer<Uint8>, Uint32, Pointer<Uint32>, Pointer<Uint32>), int Function(Pointer<Uint8>, int, Pointer<Uint32>, Pointer<Uint32>)>('lt_media_frame');
 
   String _take(Pointer<Utf8> p) {
@@ -295,6 +296,10 @@ class Engine {
 
   /// The inspector: which pane shows and its controls' values.
   Map<String, dynamic> inspector() => _map(_inspector());
+
+  /// Grammar, spelling and Readability (ffi.rs lt_grammar): "marks", "open", "card", "act",
+  /// "close", "problems", "pane", "settings", "set"; `args` as JSON.
+  dynamic grammar(String method, [Object? args]) => _str(method, (m) => _str(jsonEncode(args), (a) => _json(_grammar(m, a))));
 
   /// Changes an inspector control (`key` as inspector() names it).
   void inspectorSet(String key, Object? value) => _str(key, (k) => _str(jsonEncode(value), (v) => _inspectorSet(k, v)));

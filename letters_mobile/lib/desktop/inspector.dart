@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 
 import '../engine.dart';
 import 'fill.dart';
+import 'grammar.dart';
 import 'icons.dart';
 import 'look.dart';
 import 'scale.dart';
@@ -73,6 +74,8 @@ class InspectorState extends State<Inspector> {
         body = DocumentPane(s: _s, ins: this);
       case 'object':
         body = ObjectPane(s: _s, ins: this);
+      case 'problems':
+        body = ProblemsPane(ins: this, tabs: [for (final t in (_s['tabs'] as List? ?? ['Text', 'Review'])) t as String]);
       case 'text':
         body = TextPane(s: (_s['text'] as Map<String, dynamic>?) ?? {}, ins: this, tabs: [for (final t in (_s['tabs'] as List? ?? ['Text'])) t as String]);
       default:
@@ -220,7 +223,10 @@ class TextPane extends StatelessWidget {
     final sub = (s['subTab'] as int?) ?? 0;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (tabs.isNotEmpty) ...[
-        DSegmented(labels: tabs, cur: 0, radius: 16, onPick: (_) {}),
+        // (Review: the Problems pane, grammar.dart)
+        DSegmented(labels: tabs, cur: 0, radius: 16, onPick: (i) {
+          if (i != 0) ins.set('insp.tab', i);
+        }),
         const SizedBox(height: 6),
       ],
       _StyleButton(s: s, ins: ins),
