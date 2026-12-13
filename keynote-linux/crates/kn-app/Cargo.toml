@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts"] }
 egui = "0.37"
+bytemuck = { version = "1.25", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 kn-format = { path = "../kn-format" }
 kn-model = { path = "../kn-model" }
@@ -48,3 +49,6 @@ window-vibrancy = "0.6"
 
 [build-dependencies]
 winresource = "0.1.34"
+
+[dev-dependencies]
+pollster = "1.0"
