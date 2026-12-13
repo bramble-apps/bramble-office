@@ -270,7 +270,12 @@ fn web_video_panel(app: &mut App, ui: &mut egui::Ui, d: &kn_model::Drawable) {
 /// Format > Live Video: which camera it shows, and the preview on the slide while editing.
 fn live_video_panel(app: &mut App, ui: &mut egui::Ui) {
     section(ui, "Live Video");
-    ui.label(theme::bold("Source"));
+    ui.horizontal(|ui| {
+        ui.label(theme::bold("Source"));
+        if ui.small_button("Refresh").clicked() {
+            crate::media::refresh_cameras();
+        }
+    });
     let cams = crate::media::cameras();
     let cur = crate::media::camera_device();
     let name = cams.iter().find(|(d, _)| *d == cur).map(|(_, n)| n.clone()).unwrap_or_else(|| if cams.is_empty() { "No Camera".into() } else { cur.clone() });
@@ -289,6 +294,22 @@ fn live_video_panel(app: &mut App, ui: &mut egui::Ui) {
         ui.label(egui::RichText::new("No camera found. Live video shows its placeholder.").small().weak());
     }
     ui.add_space(8.0);
+    let cam_active = app.live_cam.as_ref().is_some_and(|p| !p.finished());
+    ui.horizontal(|ui| {
+        if cam_active {
+            ui.label(egui::RichText::new("● Camera active").small().color(egui::Color32::from_rgb(80, 200, 120)));
+            if ui.small_button("Disconnect Camera").clicked() {
+                app.live_preview = false;
+                app.live_cam = None;
+            }
+        } else {
+            ui.label(egui::RichText::new("○ Camera disconnected").small().weak());
+            if !cams.is_empty() && !app.live_preview && ui.small_button("Connect").clicked() {
+                app.live_preview = true;
+            }
+        }
+    });
+    ui.add_space(4.0);
     let mut on = app.live_preview;
     if ui.checkbox(&mut on, "Show Live Video Preview").changed() {
         app.live_preview = on;
@@ -296,6 +317,51 @@ fn live_video_panel(app: &mut App, ui: &mut egui::Ui) {
             app.live_cam = None;
         }
     }
+
+    section(ui, "Appearance");
+    let mut changed = false;
+    if ui.checkbox(&mut app.settings.live_mirror, "Mirror horizontally").changed() {
+        changed = true;
+    }
+    ui.horizontal(|ui| {
+        ui.label("Zoom");
+        if ui.add(egui::Slider::new(&mut app.settings.live_zoom, 1.0..=3.0).step_by(0.05).suffix("x")).changed() {
+            changed = true;
+        }
+        if (app.settings.live_zoom - 1.0).abs() > 0.01 && ui.small_button("Reset").clicked() {
+            app.settings.live_zoom = 1.0;
+            changed = true;
+        }
+    });
+    let mask_label = match app.settings.live_mask.as_str() {
+        "rounded" => "Rounded Rectangle",
+        "circle" => "Circle",
+        _ => "Rectangle",
+    };
+    ui.horizontal(|ui| {
+        ui.label("Mask");
+        egui::ComboBox::from_id_salt("live-mask").selected_text(mask_label).show_ui(ui, |ui| {
+            for (id, label) in [("rect", "Rectangle"), ("rounded", "Rounded Rectangle"), ("circle", "Circle")] {
+                if ui.selectable_label(app.settings.live_mask == id, label).clicked() {
+                    app.settings.live_mask = id.into();
+                    changed = true;
+                }
+            }
+        });
+    });
+    if app.settings.live_mask == "rounded" {
+        ui.horizontal(|ui| {
+            ui.label("Corner Radius");
+            if ui.add(egui::Slider::new(&mut app.settings.live_corner_radius, 0..=50).suffix("%")).changed() {
+                changed = true;
+            }
+        });
+    }
+    if changed {
+        app.settings.save();
+    }
+    ui.add_space(4.0);
+    ui.label(egui::RichText::new("Saved locally in Keydeck settings; .key files stay untouched.").small().weak());
 }
 
 fn section(ui: &mut egui::Ui, title: &str) {
