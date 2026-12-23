@@ -15,6 +15,7 @@
   <a href="https://github.com/bramble-apps/bramble-office/releases/latest">All downloads</a> ·
   <a href="CONTRIBUTING.md">Contribute</a> ·
   <a href="https://github.com/bramble-apps/bramble-office/issues">Report a problem</a> ·
+  <a href="https://discord.gg/rauFYYYDTp">Discord</a> ·
   <a href="https://www.paypal.com/donate/?hosted_button_id=5EP8EM86U9P7Q">Support development</a>
 </p>
 
